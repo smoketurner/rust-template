@@ -29,13 +29,13 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Setup Rust toolchain
         run: rustup show
       - name: Setup Rust cache
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        uses: Swatinem/rust-cache@v2.9.2
         with:
           prefix-key: "v1"
           shared-key: "fmt"
@@ -53,15 +53,15 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Setup Rust toolchain
         run: rustup show
       - name: Install hook tools
-        uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
+        uses: taiki-e/install-action@v2.87.22
         with:
-          tool: prek@0.5.4,shellcheck@0.11.0,shfmt@3.14.1,zizmor@1.30.1
+          tool: prek@0.5.4,shellcheck@0.11.0,shfmt@3.14.1,zizmor@1.33.1
       # install-action has no actionlint manifest; fetch the release and verify its checksum.
       - name: Install actionlint
         env:
@@ -76,13 +76,29 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: prek run --all-files --show-diff-on-failure
 
+  # Fails when .github/workflows/actions.lock is out of sync with the workflows
+  # or a locked pin no longer verifies upstream. Relock with `gh actions-lock`.
+  actions-lockfile:
+    name: Actions Lockfile
+    runs-on: ubuntu-slim
+    permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: gh extension install github/gh-actions-lock --pin v0.5.1
+      - run: gh actions-lock --verify
+
   clippy:
     name: Clippy
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Install system dependencies
@@ -90,7 +106,7 @@ jobs:
       - name: Setup Rust toolchain
         run: rustup show
       - name: Setup Rust cache
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        uses: Swatinem/rust-cache@v2.9.2
         with:
           prefix-key: "v1"
           shared-key: "clippy-${{ runner.os }}"
@@ -116,7 +132,7 @@ jobs:
             runner: macos-latest
             install-deps: ""
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Install system dependencies
@@ -125,7 +141,7 @@ jobs:
       - name: Setup Rust toolchain
         run: rustup show
       - name: Setup Rust cache
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        uses: Swatinem/rust-cache@v2.9.2
         with:
           prefix-key: "v1"
           shared-key: "debug-${{ runner.os }}"
@@ -141,10 +157,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+      - uses: actions/dependency-review-action@v5.0.0
         with:
           vulnerability-check: true
           license-check: true
@@ -155,11 +171,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       # `check` runs advisories + bans + licenses + sources, so the
       # OpenSSL/ring bans in deny.toml are enforced too (see docs/crypto.md).
-      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+      - uses: EmbarkStudios/cargo-deny-action@v2.1.1
         with:
           command: check
