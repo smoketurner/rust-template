@@ -5,10 +5,12 @@
 - **`.github/workflows/ci.yml`** — `fmt`, `clippy` (`--locked -D warnings`), `test`
   (`cargo test --locked`, Linux + macOS), `dependency-review` (PRs), and `license-check`
   (`cargo-deny check`). Toolchain from `rust-toolchain.toml` via `rustup show`; caching via
-  `Swatinem/rust-cache`; actions SHA-pinned; `permissions: {}` top-level with per-job
-  `contents: read`.
-- **`.github/workflows/secure_workflows.yml`** — fails CI if any third-party action is used
-  without a full commit-SHA pin (`zgosalvez/github-actions-ensure-sha-pinned-actions`).
+  `Swatinem/rust-cache`; `permissions: {}` top-level with per-job `contents: read`. An
+  `actions-lockfile` job runs `gh actions-lock --verify`.
+- **`.github/workflows/actions.lock`** — workflow lockfile from
+  [`gh actions-lock`](https://github.com/github/gh-actions-lock). Workflows reference actions
+  by full version tag (`@v7.0.1`); the lockfile records the commit behind each tag, including
+  transitive dependencies. Machine-generated — never edit it by hand.
 - **`.github/dependabot.yml`** — `cargo` + `github-actions`, weekly, grouped, 7-day cooldown.
 
 These cover everything a library/workspace needs. The pieces below produce and ship
@@ -44,10 +46,10 @@ build:
       include:
         - { name: linux-arm64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
   steps:
-    - uses: actions/checkout@<sha> # pin
+    - uses: actions/checkout@vX.Y.Z
       with: { persist-credentials: false }
-    - uses: docker/setup-buildx-action@<sha> # pin
-    - uses: docker/bake-action@<sha> # pin
+    - uses: docker/setup-buildx-action@vX.Y.Z
+    - uses: docker/bake-action@vX.Y.Z
       with: { targets: ci }
       env: { TARGET: "${{ matrix.target }}" }
 ```
@@ -62,11 +64,11 @@ scan:
   if: github.event_name == 'push'
   permissions: { actions: read, contents: read, security-events: write }
   steps:
-    - uses: actions/checkout@<sha>          # pin, persist-credentials: false
-    - uses: docker/setup-buildx-action@<sha>
-    - uses: docker/build-push-action@<sha>  # load: true, tags: <name>-server:scan
-    - uses: anchore/scan-action@<sha>       # id: grype, severity-cutoff: high, output-format: sarif
-    - uses: github/codeql-action/upload-sarif@<sha>
+    - uses: actions/checkout@vX.Y.Z           # persist-credentials: false
+    - uses: docker/setup-buildx-action@vX.Y.Z
+    - uses: docker/build-push-action@vX.Y.Z   # load: true, tags: <name>-server:scan
+    - uses: anchore/scan-action@vX.Y.Z        # id: grype, severity-cutoff: high, output-format: sarif
+    - uses: github/codeql-action/upload-sarif@vX.Y.Z
       with: { sarif_file: "${{ steps.grype.outputs.sarif }}" }
 ```
 
@@ -101,8 +103,9 @@ crate-named assets, `sha256sum` them, and publish a GitHub release. The publish 
      cooldown: { default-days: 7 }
    ```
 
-3. Pin every new action to a SHA (`secure_workflows.yml` enforces it) — resolve current SHAs
-   with `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`.
+3. Reference every new action by its current full version tag, then run `gh actions-lock`
+   and commit the updated `.github/workflows/actions.lock` (the `actions-lockfile` CI job
+   fails until you do).
 4. Keep `--locked` on every cargo invocation and `persist-credentials: false` on checkout.
 
 Two more patterns to reach for when the code calls for them:

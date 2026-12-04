@@ -33,7 +33,8 @@ load-bearing decisions already made.
   formatting, lint tuning, supply-chain policy (advisories, licenses, bans — OpenSSL/`ring`
   denied), and a pinned toolchain.
 - **`.github/`** — CI (fmt, clippy, `cargo test`, dependency-review, `cargo-deny`; actions
-  SHA-pinned, plus `secure_workflows.yml` enforcing SHA pins) and Dependabot (cargo +
+  locked in `.github/workflows/actions.lock` and verified with `gh actions-lock --verify`) and
+  Dependabot (cargo +
   actions, grouped, 7-day cooldown).
 - **`Makefile`** — `build`, `fmt`, `lint`, `test`, `deny`, `css-build`, `run`, `help`.
 - **`CLAUDE.md` + `.claude/rules/`** — conventions for the `rust-agents` Claude Code plugin
