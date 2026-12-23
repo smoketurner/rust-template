@@ -70,7 +70,7 @@ sea-query            = { version = "=1.0.2", default-features = false }
 sea-query-sqlx       = { version = "=0.9.1", default-features = false }
 secrecy              = { version = "=0.10.3", default-features = false }
 serde                = { version = "=1.0.229", default-features = false }
-serde_json           = { version = "=1.0.154", default-features = false }
+serde_json           = { version = "=1.0.157", default-features = false }
 sqlx                 = { version = "=0.9.1", default-features = false }
 syn                  = { version = "=3.0.10", default-features = false }
 thiserror            = { version = "=2.0.21", default-features = false }
