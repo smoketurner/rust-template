@@ -35,8 +35,8 @@ load-bearing decisions already made.
 - **`crates/xtask`** — `cargo xtask ci` runs every check a change must pass.
   `cargo xtask conventions` checks the type-design rules Clippy cannot (named IDs, named
   constants, methods over free functions, error enums) and the workspace configuration
-  (exact dependency pins, inherited lints, Dockerfile Rust version, DSQL
-  migrations).
+  (exact dependency pins, inherited lints, Dockerfile Rust version) and
+  catches SQL that Aurora DSQL does not support in the migrations.
 - **`.github/`** — CI (fmt, clippy, type-design rules, `cargo nextest`, dependency-review, `cargo-deny`; actions
   locked in `.github/workflows/actions.lock` and verified with `gh actions-lock --verify`) and
   Dependabot (cargo +

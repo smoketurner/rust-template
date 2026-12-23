@@ -69,5 +69,7 @@ Notes:
   process, in parallel across test binaries. It does not run doc tests; `make doc-test` does.
 - `cargo xtask conventions` checks the notes above. A dependency on a sibling crate may be a
   plain `{ path = "../<name>-common" }`.
+- `xtask` builds PostgreSQL's parser from C (`pg_query`), so the first `cargo xtask` takes about half
+  a minute longer. No other crate depends on it.
 - For binaries that open TLS connections, install the aws-lc-rs provider once at startup —
   see `docs/crypto.md`.

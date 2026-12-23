@@ -54,6 +54,37 @@ trigger changes would also be easy to miss when chunking writes under the
 A project that drops SQLite can choose otherwise. AWS's `CREATE FUNCTION` page still says that only
 `LANGUAGE sql` is supported; the newer PL/pgSQL page and the release notes say otherwise.
 
+## What the check rejects
+
+`cargo xtask conventions` reads the migrations in `migrations/postgres/` with PostgreSQL's own parser
+and rejects what DSQL does not have or does differently, so that it does not first fail on a cluster.
+Each failure prints the AWS page behind it. Last checked against these pages on **2026-12-23**.
+
+| Rule | Rejects | AWS page | What the page says |
+|---|---|---|---|
+| `migration-statements` | More than one statement in a file, unless all of them read or write rows | [DDL](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-ddl.html) | "Transactions in Aurora DSQL can contain only one DDL statement and can't have both DDL and DML statements." |
+| `sync-index` | `CREATE INDEX` without `ASYNC` | [CREATE INDEX](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/create-index-syntax-support.html) | The syntax is `CREATE [ UNIQUE ] INDEX ASYNC …` |
+| `alter-table` | A form of `ALTER TABLE` that is not in the syntax — see [below](#alter-table-is-limited) | [ALTER TABLE](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/alter-table-syntax-support.html) | "CHECK and FOREIGN KEY constraints added via ALTER TABLE ADD CONSTRAINT must use the NOT VALID option." |
+| `primary-key` | `CREATE TABLE` without a primary key | [primary keys](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-primary-keys.html) | "You can't change this key or add a new primary key later." |
+| `unsupported-statement` | `TRUNCATE`, `VACUUM`, `CREATE TYPE`, `CREATE EXTENSION`, event triggers, materialized views, and temporary tables, views and sequences | [supported SQL](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-supported-sql-features.html) | Not in the list of statements. The [migration guide](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-migration-guide.html) says to use `DELETE` instead of `TRUNCATE`, and "No temporary tables" |
+| `table-option` | `PARTITION BY`, `INHERITS`, `UNLOGGED`, `WITH (…)`, `TABLESPACE`, `COLLATE`, `EXCLUDE`, `CONCURRENTLY`, an operator class, or `USING` anything but `btree` | [CREATE TABLE](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/create-table-syntax-support.html) | Not in this syntax or that of [CREATE INDEX](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/create-index-syntax-support.html). The [migration guide](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-migration-guide.html) says "The database uses the C collation only." |
+| `column-type` | An array, or a type that is not in the list and not a `CREATE DOMAIN` | [data types](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-supported-data-types.html) | "Aurora DSQL supports a subset of the common PostgreSQL types." |
+| `index-type` | A key or index on `json`, `jsonb`, `bytea`, `interval` or `timetz` | [data types](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-supported-data-types.html) | "Index support" is "No" for these |
+| `numeric-size` | `numeric` without a precision | [data types](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-supported-data-types.html) | "The default is numeric (18,6)." |
+| `sequence` | A sequence or identity column that is not `bigint` or has no `CACHE` of 1 or at least 65536; `serial` | [CREATE SEQUENCE](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/create-sequence-syntax-support.html) | "Amazon Aurora DSQL requires CACHE to be specified explicitly and currently supports CACHE = 1 or CACHE >= 65536" |
+| `cascade` | A foreign key with `CASCADE`, `SET NULL` or `SET DEFAULT`. DSQL has these; the template does not use them | [CREATE TABLE](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/create-table-syntax-support.html) | "The Aurora DSQL transaction row limit applies to these actions and can cause unexpected failures if not used carefully." |
+| `row-lock` | In Rust: `sea-query`'s `LockType::Share` and `NoKeyUpdate`, and `LockBehavior::Nowait` and `SkipLocked` | [supported SQL](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-supported-sql-features.html) | "FOR { UPDATE \| KEY SHARE }" |
+| `isolation-level` | In Rust: a string that asks for an isolation level other than `REPEATABLE READ` | [migration guide](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-migration-guide.html) | "The transaction isolation level is fixed at PostgreSQL Repeatable Read." |
+
+AWS does not always say that something is unsupported. Where the last column has no quotation of a
+limit, the thing is only missing from the page's syntax or list, and AWS calls its list of SQL "not
+exhaustive". If your cluster accepts something the check rejects, list the migration in
+`conventions-exceptions.tsv` and correct the rule.
+
+**When DSQL changes:** read the [release notes](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/release-notes.html) since the date above, open the page of
+each rule they touch, then change the rule in `crates/xtask/src/conventions/`, its row here and the
+date. A test fails when a rule's page and its row disagree.
+
 ## Type and column rules
 
 - **Declare `NUMERIC` precision and scale explicitly** (`numeric(20,10)`; up to precision
@@ -102,14 +133,31 @@ Reach for them only when you genuinely need monotonic ids.
   DML statements in one transaction), never both.
 - Schema changes bump a distributed catalog version. Sessions holding a stale version get
   **`40001` / `OC001`** ("schema updated by another transaction") and must retry.
-- `ALTER TABLE` supports `ADD`/`DROP`/`RENAME COLUMN`, `RENAME`, `SET SCHEMA`, `SET`/`DROP
-  DEFAULT`, `DROP NOT NULL`, identity changes, `ADD … UNIQUE USING INDEX`,
-  `ADD CONSTRAINT … NOT VALID` (`CHECK` or `FOREIGN KEY`;
-  an added constraint must be `NOT VALID`), `ALTER TABLE ASYNC … VALIDATE CONSTRAINT`, and
-  `DROP CONSTRAINT`. You **cannot change a column's type or the primary key** after creation —
-  design them up front.
+- **`ALTER TABLE` does much less than in PostgreSQL.** See the next section.
 
 Source: [DDL and distributed transactions](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-ddl.html).
+
+## `ALTER TABLE` is limited
+
+DSQL has only some of PostgreSQL's forms, so get column types, `NOT NULL` and the primary key right
+in `CREATE TABLE`. `cargo xtask conventions` rejects a form that is not in AWS's syntax.
+
+| Not in DSQL | What to do instead |
+|---|---|
+| `ADD COLUMN` with `NOT NULL`, `DEFAULT` or another constraint | Add the column with only its type. Then `ALTER COLUMN … SET DEFAULT`, and fill in the existing rows in batches |
+| `ALTER COLUMN … SET NOT NULL` | `ADD CONSTRAINT … CHECK (col IS NOT NULL) NOT VALID`, then `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` |
+| `ALTER COLUMN … TYPE` | Add a column of the new type, copy the values in batches, drop the old column and rename the new one |
+| `ADD CHECK` or `ADD FOREIGN KEY` without `NOT VALID` | Add it as `NOT VALID`, then validate it as above |
+| `ADD UNIQUE (…)` | `CREATE UNIQUE INDEX ASYNC`, wait for it, then `ADD CONSTRAINT … UNIQUE USING INDEX` |
+| Adding or changing a primary key, or dropping its column | Create a new table and copy the rows |
+
+Each DDL step is a migration of its own.
+
+AWS's page disagrees with itself on `ADD COLUMN`: its syntax takes only a name, a type and `STORAGE`,
+while the description says "using the same syntax as `CREATE TABLE`". The check follows the syntax.
+If a constraint there works on your cluster, list the migration in `conventions-exceptions.tsv`.
+
+Source: [`ALTER TABLE`](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/alter-table-syntax-support.html).
 
 ## Indexes are asynchronous
 

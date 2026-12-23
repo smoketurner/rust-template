@@ -5,8 +5,9 @@ use std::mem;
 
 use syn::visit::Visit;
 use syn::{
-    Block, ExprLit, Fields, FnArg, GenericArgument, Ident, ImplItem, Item, ItemImpl, ItemStruct,
-    Lit, Pat, PathArguments, ReturnType, Signature, TraitItem, Type, TypePath, UseTree, Visibility,
+    Block, ExprLit, ExprPath, Fields, FnArg, GenericArgument, Ident, ImplItem, Item, ItemImpl,
+    ItemStruct, Lit, Pat, PathArguments, ReturnType, Signature, TraitItem, Type, TypePath, UseTree,
+    Visibility,
 };
 
 use super::source::{Crate, Target, is_test};
@@ -198,12 +199,12 @@ impl<'a> Scan<'a> {
         !from_another_crate && self.krate.types.contains(&last.ident.to_string())
     }
 
-    /// [`Rule::MagicNumber`]: once for each value in the body of `name`.
+    /// The rules for what is in the body of `name`, once for each value.
     fn body(&mut self, block: &Block, name: &str) {
-        let mut literals = Literals::default();
-        literals.visit_block(block);
-        for value in literals.found {
-            self.push(Rule::MagicNumber, format!("{name}:{value}"));
+        let mut body = Body::default();
+        body.visit_block(block);
+        for (rule, value) in body.found {
+            self.push(rule, format!("{name}:{value}"));
         }
     }
 
@@ -216,22 +217,50 @@ impl<'a> Scan<'a> {
     }
 }
 
-/// The magic numbers of a body, in base 10 with no suffix. Types, patterns, nested items (so
-/// constants too) and macro arguments are not read.
+/// The names of `sea-query`'s row locks that Aurora DSQL does not have. It has `Update` and
+/// `KeyShare`, and never waits for a lock.
+const UNSUPPORTED_LOCKS: [(&str, &str); 4] = [
+    ("LockType", "Share"),
+    ("LockType", "NoKeyUpdate"),
+    ("LockBehavior", "Nowait"),
+    ("LockBehavior", "SkipLocked"),
+];
+
+/// What the rules find in a body: a magic number in base 10 with no suffix, or a row lock or
+/// isolation level by name. Types, patterns, nested items (so constants too) and macro arguments
+/// are not read.
 #[derive(Default)]
-struct Literals {
-    found: BTreeSet<String>,
+struct Body {
+    found: BTreeSet<(Rule, String)>,
 }
 
-impl<'ast> Visit<'ast> for Literals {
+impl<'ast> Visit<'ast> for Body {
     fn visit_expr_lit(&mut self, i: &'ast ExprLit) {
         let value = match &i.lit {
             Lit::Int(int) => int.base10_digits(),
             Lit::Float(float) => float.base10_digits(),
+            Lit::Str(sql) => {
+                let level = other_isolation_level(&sql.value());
+                self.found
+                    .extend(level.map(|level| (Rule::IsolationLevel, level)));
+                return;
+            }
             _ => return,
         };
         if !matches!(value, "0" | "1" | "2" | "0.0" | "1.0" | "2.0") {
-            self.found.insert(value.to_owned());
+            self.found.insert((Rule::MagicNumber, value.to_owned()));
+        }
+    }
+
+    fn visit_expr_path(&mut self, i: &'ast ExprPath) {
+        let mut names = i.path.segments.iter().rev().map(|segment| &segment.ident);
+        if let (Some(variant), Some(owner)) = (names.next(), names.next())
+            && UNSUPPORTED_LOCKS
+                .iter()
+                .any(|(lock, name)| owner == lock && variant == name)
+        {
+            self.found
+                .insert((Rule::RowLock, format!("{owner}::{variant}")));
         }
     }
 
@@ -240,6 +269,19 @@ impl<'ast> Visit<'ast> for Literals {
     fn visit_item(&mut self, _: &'ast Item) {}
 
     fn visit_pat(&mut self, _: &'ast Pat) {}
+}
+
+/// The first isolation level in `sql` that is not `REPEATABLE READ`.
+fn other_isolation_level(sql: &str) -> Option<String> {
+    ["SERIALIZABLE", "READ COMMITTED", "READ UNCOMMITTED"]
+        .into_iter()
+        .find(|level| {
+            let words: Vec<String> = sql.split_whitespace().map(str::to_uppercase).collect();
+            words
+                .join(" ")
+                .contains(&format!("ISOLATION LEVEL {level}"))
+        })
+        .map(str::to_owned)
 }
 
 /// The names a module's `use` items bring in from other crates: those whose path does not start

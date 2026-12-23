@@ -40,6 +40,7 @@ i18n-embed           = { workspace = true }
 i18n-embed-fl        = { workspace = true }
 jiff                 = { workspace = true }
 mime_guess           = { workspace = true }
+pg_query             = { workspace = true }
 proptest             = { workspace = true }
 rust-embed           = { workspace = true }
 rustls               = { workspace = true }

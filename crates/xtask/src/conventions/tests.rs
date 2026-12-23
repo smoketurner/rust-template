@@ -3,10 +3,11 @@
     reason = "test code: a failed unwrap is a failed test"
 )]
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 
-use super::{Error, Problem, Rule, check, exceptions};
+use super::{Error, Problem, Rule, check, exceptions, migrations};
 
 /// A root manifest that follows every rule.
 const ROOT: &str = "[workspace.package]\nrust-version = \"1.99.0\"\n\
@@ -424,102 +425,416 @@ fn a_dockerfile_builds_with_the_toolchain() {
     );
 }
 
-/// The problems of a workspace whose DSQL migration is `sql`.
-fn migration_problems(name: &str, sql: &str) -> Vec<String> {
+/// The rule and item of each problem in a crate's DSQL migrations, which are `files` in order.
+fn broken(name: &str, files: &[&str]) -> Vec<String> {
     let workspace = Workspace::new(name, "");
-    workspace.write("crates/lib/migrations/postgres/0001_x.sql", sql);
-    // SQLite runs these as they are.
-    workspace.write(
-        "crates/lib/migrations/sqlite/0001_x.sql",
-        "CREATE TABLE a (b TEXT REFERENCES c ON DELETE RESTRICT); CREATE INDEX i ON a (b);",
-    );
-    workspace.problems()
+    for (sql, number) in files.iter().zip(1_usize..) {
+        workspace.write(
+            &format!("crates/lib/migrations/postgres/{number:04}_x.sql"),
+            sql,
+        );
+    }
+    let mut found = BTreeSet::new();
+    migrations::check(&workspace.root, &mut found).unwrap();
+    found
+        .into_iter()
+        .map(|violation| format!("{}: {}", violation.rule.name(), violation.item))
+        .collect()
+}
+
+/// `sql` after a table for it to use.
+fn broken_after_table(name: &str, sql: &str) -> Vec<String> {
+    let table = "CREATE TABLE s.a (id uuid PRIMARY KEY, b text, d jsonb, n bigint);";
+    broken(name, &[table, sql])
 }
 
 #[test]
 fn migrations_that_dsql_accepts_pass() {
     for sql in [
         "",
-        "-- CREATE INDEX i ON a (b);\nCREATE TABLE a (b TEXT DEFAULT 'it''s; REFERENCES c');;\n",
+        "-- CREATE INDEX i ON a (b);\nCREATE TABLE c (b TEXT PRIMARY KEY DEFAULT 'it''s; TRUNCATE');;\n",
         "/* one; /* nested; */ two; */ CREATE UNIQUE INDEX ASYNC i ON a (b)",
-        "create index async i on a (b);",
-        "CREATE TABLE \"a;b\" (\"references\" TEXT DEFAULT E'\\';');",
-        "INSERT INTO a VALUES ($1); UPDATE a SET b = 1; WITH c AS (SELECT 1) DELETE FROM a;",
+        "create index async if not exists i on a (lower(b) nulls first) include (d) where n > 1;",
+        "CREATE INDEX ASYNC ON a (b);",
+        "INSERT INTO a VALUES (1); UPDATE a SET b = 1; WITH c AS (SELECT 1) DELETE FROM a;",
         "CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN x := 1; RETURN NEW; \
          END; $$;",
-        "CREATE FUNCTION f() RETURNS text LANGUAGE sql AS $body$ SELECT '$$;'; $body$;",
         "CREATE FUNCTION f(a int) RETURNS int LANGUAGE sql BEGIN ATOMIC \
          SELECT CASE WHEN a > 1 THEN 1 END; SELECT 2; END;",
-        "CREATE TABLE a (b UUID REFERENCES c, d UUID REFERENCES e ON DELETE RESTRICT \
-         ON UPDATE NO ACTION);",
-        "ALTER TABLE a ADD FOREIGN KEY (b) REFERENCES c NOT VALID;",
-        "ALTER TABLE a DROP COLUMN b CASCADE;",
+        "CREATE TABLE c (b uuid PRIMARY KEY REFERENCES a, d uuid REFERENCES e ON DELETE RESTRICT \
+         ON UPDATE NO ACTION, UNIQUE NULLS NOT DISTINCT (d) INCLUDE (b));",
+        "CREATE TABLE c (a smallint, b int, c real, d double precision, e decimal(10, 2), \
+         f char(3), g varchar(9), h date, i time, j timetz, k timestamp, l timestamptz, \
+         m interval, n inet, o cidr, p macaddr, q macaddr8, r boolean, s bytea, t json, \
+         u jsonb STORAGE PLAIN, v text GENERATED ALWAYS AS (lower(g)) STORED, PRIMARY KEY (a, b));",
+        "CREATE TABLE c (b bigint GENERATED ALWAYS AS IDENTITY (CACHE 65536) PRIMARY KEY);",
+        "CREATE TABLE c (LIKE a INCLUDING ALL);",
+        "CREATE SEQUENCE q AS bigint START 101 CACHE 3000000000;",
+        "ALTER SEQUENCE q RESTART WITH 5;",
+        "CREATE VIEW v AS SELECT string_to_array(b, ',') FROM a;",
+        "CREATE STATISTICS t (dependencies) ON b, n FROM a;",
+        "AWS IAM GRANT r TO 'arn:aws:iam::1:role/x';",
+        "ANALYZE a;",
     ] {
         assert_eq!(
-            migration_problems("dsql-ok", sql),
+            broken_after_table("dsql-ok", sql),
             Vec::<String>::new(),
+            "{sql}"
+        );
+    }
+    let domain = [
+        "CREATE DOMAIN d AS text;",
+        "CREATE TABLE c (b d PRIMARY KEY);",
+    ];
+    assert_eq!(broken("dsql-domain", &domain), Vec::<String>::new());
+}
+
+/// Every form in the syntax AWS documents for `ALTER TABLE`.
+#[test]
+fn alter_table_forms_that_dsql_has_pass() {
+    for change in [
+        "ADD c text",
+        "ADD COLUMN IF NOT EXISTS c numeric(10, 2) STORAGE DEFAULT, ADD e double precision",
+        "DROP COLUMN IF EXISTS b CASCADE, DROP CONSTRAINT c",
+        "ALTER COLUMN b SET DEFAULT coalesce('a', 'b'), ALTER n DROP DEFAULT",
+        "ALTER b DROP NOT NULL",
+        "ALTER b DROP EXPRESSION IF EXISTS",
+        "ALTER n ADD GENERATED ALWAYS AS IDENTITY (CACHE 1)",
+        "ALTER n SET GENERATED BY DEFAULT SET INCREMENT BY 2 RESTART WITH 5",
+        "ALTER n RESTART",
+        "ALTER n DROP IDENTITY",
+        "ALTER b SET STORAGE PLAIN",
+        "ALTER CONSTRAINT c DEFERRABLE INITIALLY DEFERRED",
+        "ADD CHECK (n IN (1, 2)) NOT VALID",
+        "ADD CONSTRAINT c FOREIGN KEY (b) REFERENCES e NOT VALID",
+        "ADD CONSTRAINT c UNIQUE USING INDEX i",
+        "DISABLE TRIGGER ALL",
+        "ENABLE TRIGGER t",
+        "OWNER TO CURRENT_USER",
+        "RENAME b TO c",
+        "RENAME CONSTRAINT b TO c",
+        "RENAME TO c",
+        "SET SCHEMA s",
+    ] {
+        let sql = format!("ALTER TABLE IF EXISTS s.a {change};");
+        assert_eq!(
+            broken_after_table("alter-ok", &sql),
+            Vec::<String>::new(),
+            "{sql}"
+        );
+    }
+    let validate = "ALTER TABLE ASYNC IF EXISTS s.a VALIDATE CONSTRAINT c;";
+    assert_eq!(
+        broken_after_table("alter-ok", validate),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn alter_table_forms_that_dsql_lacks_are_found() {
+    for change in [
+        "a ADD COLUMN c text NOT NULL",
+        "a ADD c text DEFAULT 'x'",
+        "a ADD c uuid REFERENCES e",
+        "a ADD c text UNIQUE",
+        "a ADD c text, ADD e int DEFAULT 1",
+        "a ADD CONSTRAINT c CHECK (n > 0)",
+        "a ADD FOREIGN KEY (b) REFERENCES e",
+        "a ADD UNIQUE (b)",
+        "a ADD PRIMARY KEY (b)",
+        "a ADD CONSTRAINT c PRIMARY KEY USING INDEX i",
+        "a ALTER COLUMN b TYPE bigint",
+        "a ALTER b SET DATA TYPE bigint",
+        "s.a ALTER b SET NOT NULL",
+        "a ALTER b SET STATISTICS 100",
+        "a SET (fillfactor = 70)",
+        "a ENABLE ROW LEVEL SECURITY",
+        "a VALIDATE CONSTRAINT c",
+        "ASYNC a DROP COLUMN b",
+    ] {
+        let sql = format!("ALTER TABLE {change};");
+        assert_eq!(
+            broken_after_table("alter-broken", &sql),
+            ["alter-table: statement 1"],
             "{sql}"
         );
     }
 }
 
+/// One migration for each thing DSQL lacks or does differently, and the rule and item it breaks.
+const BROKEN: &[(&str, &str)] = &[
+    (
+        "CREATE TABLE c (b text PRIMARY KEY); INSERT INTO c VALUES ('c');",
+        "migration-statements: statement 2",
+    ),
+    (
+        "INSERT INTO a VALUES (1); DROP TABLE b;",
+        "migration-statements: statement 2",
+    ),
+    (
+        "AWS IAM GRANT r TO 'x'; DROP TABLE b;",
+        "migration-statements: statement 2",
+    ),
+    ("CREATE INDEX i ON a (b);", "sync-index: statement 1"),
+    ("CREATE UNIQUE INDEX i ON a (b);", "sync-index: statement 1"),
+    (
+        "ALTER TABLE a ADD FOREIGN KEY (b) REFERENCES c on update set null NOT VALID;",
+        "cascade: statement 1",
+    ),
+    (
+        "CREATE TABLE c (b uuid PRIMARY KEY REFERENCES a ON DELETE CASCADE);",
+        "cascade: statement 1",
+    ),
+    (
+        "CREATE TABLE c (b uuid PRIMARY KEY, FOREIGN KEY (b) REFERENCES a ON DELETE SET DEFAULT);",
+        "cascade: statement 1",
+    ),
+    ("TRUNCATE a;", "unsupported-statement: statement 1"),
+    ("VACUUM a;", "unsupported-statement: statement 1"),
+    (
+        "CREATE EXTENSION pgcrypto;",
+        "unsupported-statement: statement 1",
+    ),
+    (
+        "CREATE TYPE t AS ENUM ('a');",
+        "unsupported-statement: statement 1",
+    ),
+    (
+        "CREATE TYPE t AS (b int);",
+        "unsupported-statement: statement 1",
+    ),
+    (
+        "CREATE TYPE t AS RANGE (subtype = int4);",
+        "unsupported-statement: statement 1",
+    ),
+    ("CREATE TYPE t;", "unsupported-statement: statement 1"),
+    (
+        "CREATE TEMP TABLE c (b int);",
+        "unsupported-statement: statement 1",
+    ),
+    (
+        "CREATE TEMP TABLE c AS SELECT 1;",
+        "unsupported-statement: statement 1",
+    ),
+    (
+        "CREATE TEMP VIEW c AS SELECT 1;",
+        "unsupported-statement: statement 1",
+    ),
+    (
+        "CREATE TEMP SEQUENCE c CACHE 1;",
+        "unsupported-statement: statement 1",
+    ),
+    (
+        "CREATE MATERIALIZED VIEW c AS SELECT 1;",
+        "unsupported-statement: statement 1",
+    ),
+    (
+        "REFRESH MATERIALIZED VIEW c;",
+        "unsupported-statement: statement 1",
+    ),
+    (
+        "CREATE EVENT TRIGGER t ON ddl_command_end EXECUTE FUNCTION f();",
+        "unsupported-statement: statement 1",
+    ),
+    (
+        "CREATE UNLOGGED TABLE c (b int PRIMARY KEY);",
+        "table-option: statement 1",
+    ),
+    (
+        "CREATE TABLE c (b int PRIMARY KEY) PARTITION BY RANGE (b);",
+        "table-option: statement 1",
+    ),
+    (
+        "CREATE TABLE c (b int PRIMARY KEY) INHERITS (a);",
+        "table-option: statement 1",
+    ),
+    (
+        "CREATE TABLE c (b int PRIMARY KEY) WITH (fillfactor = 70);",
+        "table-option: statement 1",
+    ),
+    (
+        "CREATE TABLE c (b int PRIMARY KEY) TABLESPACE t;",
+        "table-option: statement 1",
+    ),
+    (
+        "CREATE TABLE c (b text COLLATE \"de_DE\" PRIMARY KEY);",
+        "table-option: statement 1",
+    ),
+    (
+        "CREATE TABLE c (b int PRIMARY KEY, EXCLUDE USING gist (b WITH =));",
+        "table-option: statement 1",
+    ),
+    (
+        "CREATE INDEX ASYNC i ON a USING gin (b);",
+        "table-option: statement 1",
+    ),
+    (
+        "CREATE INDEX ASYNC i ON a (b text_pattern_ops);",
+        "table-option: statement 1",
+    ),
+    (
+        "CREATE INDEX ASYNC i ON a (b COLLATE \"C\");",
+        "table-option: statement 1",
+    ),
+    (
+        "CREATE INDEX ASYNC i ON a (b) WITH (fillfactor = 70);",
+        "table-option: statement 1",
+    ),
+    ("CREATE TABLE c (b int);", "primary-key: statement 1"),
+    (
+        "CREATE TABLE c (b text[], PRIMARY KEY (id));",
+        "column-type: c.b",
+    ),
+    (
+        "CREATE TABLE c (id int PRIMARY KEY, b money);",
+        "column-type: c.b",
+    ),
+    (
+        "CREATE TABLE c (id int PRIMARY KEY, b int4range);",
+        "column-type: c.b",
+    ),
+    ("ALTER TABLE a ADD c tsvector;", "column-type: a.c"),
+    ("CREATE TABLE c (b jsonb PRIMARY KEY);", "index-type: c.b"),
+    (
+        "CREATE TABLE c (id int PRIMARY KEY, b bytea, UNIQUE (b));",
+        "index-type: c.b",
+    ),
+    ("CREATE INDEX ASYNC i ON s.a (b, d);", "index-type: a.d"),
+    (
+        "CREATE TABLE c (id int PRIMARY KEY, b numeric);",
+        "numeric-size: c.b",
+    ),
+    ("ALTER TABLE a ADD c decimal;", "numeric-size: a.c"),
+    ("CREATE DOMAIN d AS numeric;", "numeric-size: d"),
+    (
+        "CREATE TABLE c (id bigserial PRIMARY KEY);",
+        "sequence: c.id",
+    ),
+    (
+        "CREATE TABLE c (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY);",
+        "sequence: c.id",
+    ),
+    (
+        "CREATE TABLE c (id int GENERATED ALWAYS AS IDENTITY (CACHE 1) PRIMARY KEY);",
+        "sequence: c.id",
+    ),
+    (
+        "ALTER TABLE a ALTER n ADD GENERATED ALWAYS AS IDENTITY;",
+        "sequence: a.n",
+    ),
+    ("ALTER TABLE a ALTER n SET CACHE 5;", "sequence: a.n"),
+    ("CREATE SEQUENCE q;", "sequence: statement 1"),
+    ("CREATE SEQUENCE q CACHE 65535;", "sequence: statement 1"),
+    ("CREATE SEQUENCE q AS int CACHE 1;", "sequence: statement 1"),
+    ("ALTER SEQUENCE q CACHE 2;", "sequence: statement 1"),
+    (
+        "CREATE TABEL c (b int);",
+        "sql-syntax: `Invalid statement: syntax error at or near \"TABEL\"`",
+    ),
+    (
+        "SELECT 'a;",
+        "sql-syntax: `Error scanning: unterminated quoted string at or near \"'a;\"`",
+    ),
+];
+
 #[test]
-fn migrations_that_break_a_rule_are_found() {
-    let shared = "statement 2 shares its file with DDL, which DSQL runs alone; give it its own \
-                  migration [migration-statements]";
-    let index = "creates an index without ASYNC, which DSQL requires [sync-index]";
-    let key = "has a foreign key that changes other rows; use NO ACTION or RESTRICT, and change \
-               them in code [cascade]";
-    for (sql, expected) in [
-        (
-            "CREATE TABLE a (b TEXT); INSERT INTO a VALUES ('c');",
-            vec![shared.to_owned()],
-        ),
-        (
-            "INSERT INTO a VALUES (1); DROP TABLE b;",
-            vec![shared.to_owned()],
-        ),
-        (
-            "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; END; DROP TABLE a;",
-            vec![shared.to_owned()],
-        ),
-        (
-            "CREATE INDEX i ON a (b);",
-            vec![format!("statement 1 {index}")],
-        ),
-        (
-            "CREATE UNIQUE INDEX i ON a (b);",
-            vec![format!("statement 1 {index}")],
-        ),
-        (
-            "CREATE TABLE a (b UUID REFERENCES c ON DELETE CASCADE);",
-            vec![format!("statement 1 {key}")],
-        ),
-        (
-            "ALTER TABLE a ADD FOREIGN KEY (b) REFERENCES c on update set null NOT VALID;",
-            vec![format!("statement 1 {key}")],
-        ),
-    ] {
-        let expected: Vec<String> = expected
-            .iter()
-            .map(|problem| format!("crates/lib/migrations/postgres/0001_x.sql: {problem}"))
-            .collect();
-        assert_eq!(migration_problems("dsql-broken", sql), expected, "{sql}");
+fn what_dsql_lacks_or_does_differently_is_found() {
+    for &(sql, expected) in BROKEN {
+        assert_eq!(broken_after_table("dsql-broken", sql), [expected], "{sql}");
     }
+    assert_eq!(
+        broken_after_table("dsql-concurrently", "CREATE INDEX CONCURRENTLY i ON a (b);"),
+        ["table-option: statement 1", "sync-index: statement 1"]
+    );
 }
 
 #[test]
-fn sqlite_migrations_do_not_cascade_either() {
+fn a_later_migration_sees_the_columns_as_they_are_by_then() {
+    let table = "CREATE TABLE a (id uuid PRIMARY KEY, b jsonb);";
+    let index = "CREATE INDEX ASYNC i ON c (e);";
+    let rename = ["ALTER TABLE a RENAME TO c;", "ALTER TABLE c RENAME b TO e;"];
+    let [first, second] = rename;
+    assert_eq!(
+        broken("schema-rename", &[table, first, second, index]),
+        ["index-type: c.e"]
+    );
+    let replace = ["ALTER TABLE c DROP b;", "ALTER TABLE c ADD e text;"];
+    let [drop, add] = replace;
+    assert_eq!(
+        broken("schema-replace", &[table, first, drop, add, index]),
+        Vec::<String>::new()
+    );
+    let recreate = "CREATE TABLE a (id uuid PRIMARY KEY, b text);";
+    assert_eq!(
+        broken(
+            "schema-drop",
+            &[
+                table,
+                "DROP TABLE a;",
+                recreate,
+                "CREATE INDEX ASYNC i ON a (b);"
+            ]
+        ),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn sqlite_migrations_are_checked_only_for_cascades() {
     let workspace = Workspace::new("sqlite-cascade", "");
     workspace.write(
         "crates/lib/migrations/sqlite/0001_x.sql",
-        "CREATE TABLE a (b TEXT); CREATE TABLE c (d TEXT REFERENCES a ON DELETE SET DEFAULT);",
+        "CREATE TABLE a (b INTEGER PRIMARY KEY AUTOINCREMENT, t TEXT DEFAULT (datetime('now'))) \
+         STRICT; -- ON DELETE CASCADE\n\
+         CREATE TABLE c (d TEXT REFERENCES a ON DELETE SET DEFAULT) WITHOUT ROWID;\n\
+         CREATE INDEX i ON a (t);",
     );
     assert_eq!(
         workspace.problems(),
         [
             "crates/lib/migrations/sqlite/0001_x.sql: statement 2 has a foreign key that changes \
-             other rows; use NO ACTION or RESTRICT, and change them in code [cascade]"
+             other rows; use NO ACTION or RESTRICT, and change them in code [cascade] \
+             https://docs.aws.amazon.com/aurora-dsql/latest/userguide/create-table-syntax-support.html"
         ]
     );
+}
+
+#[test]
+fn code_that_asks_dsql_for_a_lock_or_isolation_level_it_lacks_is_found() {
+    let workspace = Workspace::new(
+        "dsql-code",
+        "fn f() {
+            query.lock(LockType::KeyShare).lock(LockType::Update);
+            query.lock(sea_query::LockType::Share);
+            query.lock_with_behavior(LockType::NoKeyUpdate, LockBehavior::SkipLocked);
+            begin(\"BEGIN ISOLATION LEVEL REPEATABLE READ\");
+            begin(\"begin  isolation level\\n serializable\");
+        }",
+    );
+    assert_eq!(
+        workspace.items(Rule::RowLock),
+        [
+            "f:LockBehavior::SkipLocked",
+            "f:LockType::NoKeyUpdate",
+            "f:LockType::Share"
+        ]
+    );
+    assert_eq!(workspace.items(Rule::IsolationLevel), ["f:SERIALIZABLE"]);
+}
+
+#[test]
+fn the_dsql_reference_quotes_the_page_behind_each_rule() {
+    let reference = include_str!("../../../../docs/dsql.md");
+    for rule in Rule::ALL {
+        if let Some(page) = rule.source() {
+            let row = reference
+                .lines()
+                .find(|line| line.starts_with(&format!("| `{}` |", rule.name())));
+            assert!(
+                row.is_some_and(|row| row.contains(&page)),
+                "docs/dsql.md has no row for `{}` with {page}",
+                rule.name()
+            );
+        }
+    }
 }

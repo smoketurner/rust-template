@@ -23,6 +23,9 @@ use std::path::Path;
 
 use thiserror::Error;
 
+/// Where the pages that [`Rule::source`] names are.
+const DSQL_GUIDE: &str = "https://docs.aws.amazon.com/aurora-dsql/latest/userguide/";
+
 /// Why the check could not run.
 #[derive(Debug, Error)]
 pub(crate) enum Error {
@@ -52,8 +55,30 @@ pub(crate) enum Rule {
     BareId,
     /// A numeric literal other than 0, 1 and 2 in a function body.
     MagicNumber,
+    /// A `sea-query` row lock that DSQL does not have.
+    RowLock,
+    /// SQL in a string that asks for an isolation level other than `REPEATABLE READ`.
+    IsolationLevel,
+    /// A migration that PostgreSQL's parser does not read.
+    SqlSyntax,
     /// A DSQL migration with DDL and another statement.
     MigrationStatements,
+    /// A statement that DSQL does not have, such as `TRUNCATE`.
+    UnsupportedStatement,
+    /// A form of `ALTER TABLE` that DSQL does not have.
+    AlterTable,
+    /// An option of a table or index that DSQL does not have, such as `PARTITION BY`.
+    TableOption,
+    /// A `CREATE TABLE` without a primary key.
+    PrimaryKey,
+    /// A column whose type DSQL does not store.
+    ColumnType,
+    /// A key or index on a column whose type DSQL does not index.
+    IndexType,
+    /// A `numeric` column with no precision.
+    NumericSize,
+    /// A sequence without the type or cache that DSQL requires.
+    Sequence,
     /// A DSQL migration's `CREATE INDEX` without `ASYNC`.
     SyncIndex,
     /// A migration whose foreign key changes other rows: `CASCADE`, `SET NULL` or `SET DEFAULT`.
@@ -61,12 +86,23 @@ pub(crate) enum Rule {
 }
 
 impl Rule {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 18] = [
         Self::StringError,
         Self::FreeFnOnType,
         Self::BareId,
         Self::MagicNumber,
+        Self::RowLock,
+        Self::IsolationLevel,
+        Self::SqlSyntax,
         Self::MigrationStatements,
+        Self::UnsupportedStatement,
+        Self::AlterTable,
+        Self::TableOption,
+        Self::PrimaryKey,
+        Self::ColumnType,
+        Self::IndexType,
+        Self::NumericSize,
+        Self::Sequence,
         Self::SyncIndex,
         Self::Cascade,
     ];
@@ -78,7 +114,18 @@ impl Rule {
             Self::FreeFnOnType => "free-fn-on-type",
             Self::BareId => "bare-id",
             Self::MagicNumber => "magic-number",
+            Self::RowLock => "row-lock",
+            Self::IsolationLevel => "isolation-level",
+            Self::SqlSyntax => "sql-syntax",
             Self::MigrationStatements => "migration-statements",
+            Self::UnsupportedStatement => "unsupported-statement",
+            Self::AlterTable => "alter-table",
+            Self::TableOption => "table-option",
+            Self::PrimaryKey => "primary-key",
+            Self::ColumnType => "column-type",
+            Self::IndexType => "index-type",
+            Self::NumericSize => "numeric-size",
+            Self::Sequence => "sequence",
             Self::SyncIndex => "sync-index",
             Self::Cascade => "cascade",
         }
@@ -91,6 +138,43 @@ impl Rule {
             Self::FreeFnOnType => "is a free function on a type of its crate; make it a method",
             Self::BareId => "is an ID as a raw integer or Uuid; give it a newtype",
             Self::MagicNumber => "is a magic number; name it as a constant",
+            Self::RowLock => {
+                "is a row lock that DSQL does not have; use Update or KeyShare, and wait \
+                 for neither"
+            }
+            Self::IsolationLevel => {
+                "asks for an isolation level other than REPEATABLE READ, the only one \
+                 DSQL has"
+            }
+            Self::SqlSyntax => "stops PostgreSQL's parser",
+            Self::UnsupportedStatement => {
+                "is a kind of statement that DSQL does not have; docs/dsql.md says what \
+                 to do instead"
+            }
+            Self::AlterTable => {
+                "uses a form of ALTER TABLE that DSQL does not have; docs/dsql.md says \
+                 what to do instead"
+            }
+            Self::TableOption => {
+                "uses a table or index option that DSQL does not have; docs/dsql.md says \
+                 what to do instead"
+            }
+            Self::PrimaryKey => {
+                "creates a table without a primary key, which DSQL cannot add later"
+            }
+            Self::ColumnType => {
+                "has a type that DSQL does not store; docs/dsql.md says what to use \
+                 instead"
+            }
+            Self::IndexType => "is in a key or index, and DSQL cannot index its type",
+            Self::NumericSize => {
+                "is a numeric with no precision, which DSQL makes numeric(18,6); give it \
+                 one"
+            }
+            Self::Sequence => {
+                "has a sequence that DSQL rejects; it needs bigint and an explicit CACHE \
+                 of 1 or at least 65536"
+            }
             Self::MigrationStatements => {
                 "shares its file with DDL, which DSQL runs alone; give it its own migration"
             }
@@ -100,6 +184,31 @@ impl Rule {
                  in code"
             }
         }
+    }
+
+    /// The page of the Aurora DSQL user guide that the rule comes from. `docs/dsql.md` quotes it.
+    fn source(self) -> Option<String> {
+        let page = match self {
+            Self::RowLock | Self::UnsupportedStatement => {
+                "working-with-postgresql-compatibility-supported-sql-features"
+            }
+            Self::IsolationLevel => "working-with-postgresql-compatibility-migration-guide",
+            Self::MigrationStatements => "working-with-ddl",
+            Self::AlterTable => "alter-table-syntax-support",
+            Self::TableOption | Self::Cascade => "create-table-syntax-support",
+            Self::PrimaryKey => "working-with-primary-keys",
+            Self::ColumnType | Self::IndexType | Self::NumericSize => {
+                "working-with-postgresql-compatibility-supported-data-types"
+            }
+            Self::Sequence => "create-sequence-syntax-support",
+            Self::SyncIndex => "create-index-syntax-support",
+            Self::StringError
+            | Self::FreeFnOnType
+            | Self::BareId
+            | Self::MagicNumber
+            | Self::SqlSyntax => return None,
+        };
+        Some(format!("{DSQL_GUIDE}{page}.html"))
     }
 
     fn from_name(name: &str) -> Option<Self> {
@@ -132,7 +241,8 @@ impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Violation(Violation { rule, file, item }) => {
-                write!(f, "{file}: {item} {} [{}]", rule.advice(), rule.name())
+                write!(f, "{file}: {item} {} [{}]", rule.advice(), rule.name())?;
+                rule.source().map_or(Ok(()), |page| write!(f, " {page}"))
             }
             Self::StaleException(Violation { rule, file, item }) => write!(
                 f,

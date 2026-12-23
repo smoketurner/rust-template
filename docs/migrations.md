@@ -20,14 +20,16 @@ crates/<name>-server/
 
 ## Authoring rules (postgres/ dir)
 
-`cargo xtask conventions` checks three of these in every `crates/*/migrations/postgres/*.sql`: DDL is
-alone in its file, indexes are `ASYNC`, and no foreign key cascades. It checks the last in
-`migrations/sqlite/` too. Because a shipped migration is
-never edited, an old one that breaks a rule gets a line in `conventions-exceptions.tsv`
-(`type-design.md`, Exceptions).
+`cargo xtask conventions` checks every `crates/*/migrations/postgres/*.sql` for what DSQL does not
+have or does differently, and prints the AWS page behind each failure. `dsql.md` lists the
+[rules](dsql.md#what-the-check-rejects). In `migrations/sqlite/` it checks only that no foreign key
+cascades. A shipped migration is never edited, so an old one that breaks a rule gets a line in
+`conventions-exceptions.tsv` (`type-design.md`, Exceptions).
 
 - **One DDL statement per file.** Never mix DDL and DML in one file. Several DML statements may share
   one.
+- **`ALTER TABLE` is limited.** A column is added with only a name and a type, and its type cannot
+  change later. `dsql.md` lists what to do instead.
 - **Never edit a shipped migration.** Change the schema by adding a new numbered file in
   both directories. On SQLite, sqlx's migrator checksums each applied file and refuses a
   database whose recorded checksum no longer matches. The DSQL runner below records only
