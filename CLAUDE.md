@@ -29,7 +29,7 @@ Cargo.toml            # virtual workspace: deps menu + strict lints + profiles
 .rustfmt.toml         # stable-only formatting
 deny.toml             # advisories, license allow-list, OpenSSL/ring bans
 rust-toolchain.toml   # pinned 1.100.1 + rustfmt + clippy
-Makefile              # build / fmt / lint / conventions / test / deny / css / run
+Makefile              # build / fmt / lint / conventions / test / deny / ci / css / run
 crates/               # deps-lock + xtask tooling crates + YOUR crates — see crates/README.md
 docs/                 # the stack patterns, with code
 .claude/rules/        # branching, commits, continuous-improvement conventions
@@ -51,6 +51,7 @@ docs/                 # the stack patterns, with code
   `default-features = false`. Crates opt into features explicitly. When adding a dependency,
   look up the current version and add it there, not in the member crate (and mirror it
   into `crates/deps-lock` and `.clippy.toml`'s `absolute-paths-allowed-crates`).
+  `cargo xtask conventions` checks all of this.
 - **Errors:** `thiserror` for library crates, `anyhow` for binaries.
 - **Logging:** `tracing` (`error!`/`warn!`/`info!`/`debug!`), never `println!`.
 - **Date/time:** `jiff`, not `chrono` or `time`.
@@ -84,9 +85,10 @@ data-layer, crypto, or dependency change:
 ```bash
 make build        # cargo build --release
 make fmt          # cargo fmt --all
-make lint         # cargo clippy --workspace --all-targets --all-features -- -D warnings
-make conventions  # cargo xtask conventions (type-design rules)
-make test         # cargo test --workspace --all-features
+make lint         # cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+make conventions  # cargo xtask conventions (type-design rules, workspace configuration)
+make test         # cargo test --locked --workspace --all-features
+make ci           # cargo xtask ci: every check before a PR, as CI runs them
 make deny         # cargo deny check
 make crypto-gates # fail if ring or openssl-sys is in the dependency tree
 make css-build    # build + minify Tailwind for the server crate

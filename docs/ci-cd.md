@@ -4,10 +4,14 @@
 
 - **`.github/workflows/ci.yml`** — `fmt`, `clippy` (`--locked -D warnings`, then
   `cargo xtask conventions` and the crypto gates), `test`
-  (`cargo test --locked`, Linux + macOS), `dependency-review` (PRs), and `license-check`
+  (`cargo test`, Linux + macOS), `dependency-review` (PRs), and `license-check`
   (`cargo-deny check`). Toolchain from `rust-toolchain.toml` via `rustup show`; caching via
   `Swatinem/rust-cache`; `permissions: {}` top-level with per-job `contents: read`. An
   `actions-lockfile` job runs `gh actions-lock --verify`.
+- **`cargo xtask ci`** (`make ci`) — the same checks in one local command. It runs every step
+  even after one fails, then prints a summary. `--skip deny,test` leaves steps out. To add a
+  check, add it to `STEPS` in `crates/xtask/src/ci.rs` and to `ci.yml`: a test fails when a
+  step is missing from the workflow.
 - **`.github/workflows/actions.lock`** — workflow lockfile from
   [`gh actions-lock`](https://github.com/github/gh-actions-lock). Workflows reference actions
   by full version tag (`@v7.0.1`); the lockfile records the commit behind each tag, including

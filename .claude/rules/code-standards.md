@@ -81,11 +81,7 @@ following, so review for them:
 ## Before opening a PR
 
 ```bash
-cargo fmt --all --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo xtask conventions
-cargo test --locked --workspace
-cargo deny check
+cargo xtask ci     # fmt, conventions, crypto-gates, deny, clippy and test; --skip <step> leaves one out
 ```
 
 See

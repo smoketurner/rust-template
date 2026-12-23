@@ -12,7 +12,7 @@ CARGO ?= cargo
 #   make css-build SERVER_CRATE=my-server
 SERVER_CRATE ?= app-server
 
-.PHONY: all build check clean fmt fmt-check lint conventions test test-coverage test-mutants deny crypto-gates hooks css-dev css-build run help
+.PHONY: all build check clean fmt fmt-check lint conventions test test-coverage test-mutants deny crypto-gates ci hooks css-dev css-build run help
 
 all: build
 
@@ -36,13 +36,13 @@ fmt-check: ## Verify formatting without writing
 	$(CARGO) fmt --all --check
 
 lint: ## Run clippy with warnings denied
-	$(CARGO) clippy --workspace --all-targets --all-features -- -D warnings
+	$(CARGO) clippy --locked --workspace --all-targets --all-features -- -D warnings
 
-conventions: ## Check the type-design rules Clippy cannot (docs/type-design.md)
+conventions: ## Check type-design rules and the workspace configuration
 	$(CARGO) xtask conventions
 
 test: ## Run unit tests
-	$(CARGO) test --workspace --all-features
+	$(CARGO) test --locked --workspace --all-features
 
 test-coverage: ## Generate an HTML coverage report (requires cargo-llvm-cov)
 	$(CARGO) llvm-cov --workspace --html
@@ -65,6 +65,9 @@ crypto-gates: ## No ring or OpenSSL anywhere in the dependency tree (see docs/cr
 			echo "$$crate is in the dependency tree:"; echo "$$out"; exit 1; \
 		fi; \
 	done; echo "dependency tree is clean of ring and OpenSSL"
+
+ci: ## Run every check a change must pass (cargo xtask ci)
+	$(CARGO) xtask ci
 
 hooks: ## Install prek git hooks (pre-commit + pre-push)
 	prek install

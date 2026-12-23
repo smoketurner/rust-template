@@ -72,7 +72,7 @@ repos:
         name: cargo xtask conventions
         entry: cargo xtask conventions
         language: system
-        files: (\.rs|^conventions-exceptions\.tsv)$
+        files: (\.rs|\.toml|^conventions-exceptions\.tsv)$
         pass_filenames: false
         stages: [pre-push]
 

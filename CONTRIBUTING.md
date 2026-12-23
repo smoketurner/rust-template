@@ -6,6 +6,7 @@ Prerequisites:
 
 - **Rust** — pinned in `rust-toolchain.toml`; install via [rustup](https://rustup.rs/)
 - **cmake** + **clang** — build dependency of `aws-lc-rs`
+- **cargo-deny** — `cargo install --locked cargo-deny`, for `make deny` and `make ci`
 - **Tailwind CSS CLI** — v4.3.3 standalone CLI, for UI work (`make css-build`)
 
 Common commands (`make help` lists all):
@@ -17,6 +18,7 @@ make lint    # clippy with -D warnings
 make conventions  # type-design rules (docs/type-design.md)
 make test    # cargo test --workspace --all-features
 make deny    # cargo deny check
+make ci      # every check above, as CI runs them
 ```
 
 ## Before opening a PR
@@ -24,11 +26,7 @@ make deny    # cargo deny check
 Run the gate:
 
 ```bash
-cargo fmt --all --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo xtask conventions
-cargo test --locked --workspace
-cargo deny check
+cargo xtask ci     # fmt, conventions, crypto-gates, deny, clippy and test; --skip <step> leaves one out
 ```
 
 Then check your change against the review gates in

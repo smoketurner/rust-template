@@ -8,6 +8,18 @@ use std::path::PathBuf;
 
 use super::{Error, Problem, Rule, check, exceptions};
 
+/// A root manifest that follows every rule.
+const ROOT: &str = "[workspace.package]\nrust-version = \"1.99.0\"\n\
+     [workspace.dependencies]\n\
+     serde-json = { version = \"=1.0.0\", default-features = false }\n";
+
+/// A member manifest that follows every rule.
+const MEMBER: &str = "[package]\nname = \"x\"\nversion.workspace = true\n\
+     edition.workspace = true\nrust-version.workspace = true\nlicense.workspace = true\n\
+     repository.workspace = true\npublish.workspace = true\n[lints]\nworkspace = true\n\
+     [dependencies]\nserde-json = { workspace = true, features = [\"std\"] }\n\
+     sibling = { path = \"../sibling\" }\n";
+
 /// A workspace in a temporary directory, removed when dropped.
 struct Workspace {
     root: PathBuf,
@@ -19,8 +31,15 @@ impl Workspace {
     fn new(name: &str, source: &str) -> Self {
         let root = std::env::temp_dir().join(format!("xtask-{name}-{}", std::process::id()));
         let workspace = Self { root };
-        workspace.write("crates/lib/Cargo.toml", "");
+        workspace.write("crates/lib/Cargo.toml", MEMBER);
         workspace.write("crates/lib/src/lib.rs", source);
+        workspace.write("Cargo.toml", ROOT);
+        workspace.write("rust-toolchain.toml", "[toolchain]\nchannel = \"1.99.0\"\n");
+        workspace.write(
+            ".clippy.toml",
+            "absolute-paths-allowed-crates = [\"serde_json\"]\n",
+        );
+        workspace.write("deny.toml", "");
         workspace
     }
 
@@ -71,7 +90,7 @@ fn string_errors_are_found_in_libraries_only() {
     // The library's own binaries, and a crate that is only a binary.
     workspace.write("crates/lib/src/main.rs", STRINGLY);
     workspace.write("crates/lib/src/bin/tool.rs", STRINGLY);
-    workspace.write("crates/app/Cargo.toml", "");
+    workspace.write("crates/app/Cargo.toml", MEMBER);
     workspace.write("crates/app/src/main.rs", STRINGLY);
     assert_eq!(
         workspace.items(Rule::StringError),
@@ -258,4 +277,118 @@ fn source_that_does_not_parse_or_is_missing_is_an_error() {
         check(&workspace.root.join("nowhere")),
         Err(Error::Read { .. })
     ));
+}
+
+#[test]
+fn workspace_dependencies_are_exact_and_without_default_features() {
+    let workspace = Workspace::new("menu", "");
+    workspace.write(
+        ".clippy.toml",
+        "absolute-paths-allowed-crates = [\"exact\", \"caret\", \"range\", \"defaults\",\n\
+         \"bare\", \"pinned\", \"branch\"]\n",
+    );
+    workspace.write(
+        "Cargo.toml",
+        "[workspace.package]\nrust-version = \"1.99.0\"\n[workspace.dependencies]\n\
+         exact = { version = \"=1.2.3\", default-features = false }\n\
+         caret = { version = \"1.2.3\", default-features = false }\n\
+         range = { version = \"=1.2, <2\", default-features = false }\n\
+         defaults = { version = \"=1.2.3\" }\n\
+         bare = \"=1.2.3\"\n\
+         pinned = { git = \"https://example.com/x\", rev = \"abc\", default-features = false }\n\
+         branch = { git = \"https://example.com/x\", default-features = false }\n\
+         unlisted-crate = { version = \"=1.2.3\", default-features = false }\n\
+         own = { path = \"crates/own\" }\n",
+    );
+    assert_eq!(
+        workspace.problems(),
+        [
+            "Cargo.toml: workspace dependency `bare` does not set default-features = false",
+            "Cargo.toml: workspace dependency `branch` is not pinned to a `rev`",
+            "Cargo.toml: workspace dependency `caret` is not pinned to an exact version, \"=x.y.z\"",
+            "Cargo.toml: workspace dependency `defaults` does not set default-features = false",
+            "Cargo.toml: workspace dependency `range` is not pinned to an exact version, \"=x.y.z\"",
+            ".clippy.toml: absolute-paths-allowed-crates is missing \"unlisted_crate\"",
+        ]
+    );
+}
+
+#[test]
+fn the_dependency_anchor_mirrors_the_menu_while_it_exists() {
+    let workspace = Workspace::new("anchor", "");
+    let anchor = "crates/deps-lock/Cargo.toml";
+    let section = "[target.'cfg(any())'.dependencies]\n";
+    let manifest = MEMBER.replace("[dependencies]\n", section);
+    workspace.write("crates/deps-lock/src/lib.rs", "");
+    workspace.write(anchor, &manifest);
+    assert_eq!(workspace.problems(), Vec::<String>::new());
+    workspace.write(anchor, &manifest.replace("serde-json", "other"));
+    assert_eq!(
+        workspace.problems(),
+        ["crates/deps-lock/Cargo.toml: workspace dependency `serde-json` is missing"]
+    );
+}
+
+#[test]
+fn the_toolchain_is_exact_and_matches_the_rust_version() {
+    let workspace = Workspace::new("toolchain", "");
+    let inexact = "rust-toolchain.toml: channel is not an exact x.y.z release";
+    let differs = "rust-toolchain.toml: channel differs from Cargo.toml's rust-version";
+    for (channel, problems) in [
+        ("1.98.0", vec![differs]),
+        ("stable", vec![inexact, differs]),
+        ("1.99", vec![inexact, differs]),
+    ] {
+        workspace.write(
+            "rust-toolchain.toml",
+            &format!("[toolchain]\nchannel = \"{channel}\"\n"),
+        );
+        assert_eq!(workspace.problems(), problems, "{channel}");
+    }
+}
+
+#[test]
+fn members_inherit_from_the_workspace() {
+    let workspace = Workspace::new("member", "");
+    workspace.write(
+        "crates/lib/Cargo.toml",
+        &format!(
+            "{}[target.'cfg(unix)'.dev-dependencies]\ninline = \"1\"\n\
+             versioned = {{ path = \"../x\", version = \"1\" }}\n",
+            MEMBER
+                .replace("edition.workspace = true", "edition = \"2024\"")
+                .replace(
+                    "[lints]\nworkspace = true",
+                    "[lints.clippy]\npanic = \"allow\""
+                )
+        ),
+    );
+    assert_eq!(
+        workspace.problems(),
+        [
+            "crates/lib/Cargo.toml: package.edition does not inherit from the workspace",
+            "crates/lib/Cargo.toml: [lints] does not inherit from the workspace",
+            "crates/lib/Cargo.toml: dependency `inline` does not inherit from the workspace",
+            "crates/lib/Cargo.toml: dependency `versioned` does not inherit from the workspace",
+        ]
+    );
+}
+
+#[test]
+fn cargo_deny_exceptions_have_a_reason() {
+    let workspace = Workspace::new("deny", "");
+    workspace.write(
+        "deny.toml",
+        "[advisories]\nignore = [\"RUSTSEC-0000-0001\", { id = \"RUSTSEC-0000-0002\", reason = \"why\" }]\n\
+         [bans]\nskip = [{ crate = \"a\", reason = \"why\" }, { crate = \"b\" }]\n\
+         skip-tree = [{ crate = \"c\", reason = \" \" }]\n",
+    );
+    assert_eq!(
+        workspace.problems(),
+        [
+            "deny.toml: an entry of advisories.ignore has no reason",
+            "deny.toml: an entry of bans.skip has no reason",
+            "deny.toml: an entry of bans.skip-tree has no reason",
+        ]
+    );
 }

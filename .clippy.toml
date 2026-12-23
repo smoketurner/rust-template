@@ -61,6 +61,7 @@ absolute-paths-allowed-crates = [
     "tokio",
     "tokio_rustls",
     "tokio_util",
+    "toml",
     "tower",
     "tower_governor",
     "tower_http",

@@ -32,13 +32,15 @@ load-bearing decisions already made.
 - **`.rustfmt.toml`, `.clippy.toml`, `deny.toml`, `rust-toolchain.toml`, `.editorconfig`** —
   formatting, lint tuning, supply-chain policy (advisories, licenses, bans — OpenSSL/`ring`
   denied), and a pinned toolchain.
-- **`crates/xtask`** — `cargo xtask conventions`, which checks the type-design rules Clippy
-  cannot: named IDs, named constants, methods over free functions, error enums.
+- **`crates/xtask`** — `cargo xtask ci` runs every check a change must pass.
+  `cargo xtask conventions` checks the type-design rules Clippy cannot (named IDs, named
+  constants, methods over free functions, error enums) and the workspace configuration
+  (exact dependency pins, inherited lints).
 - **`.github/`** — CI (fmt, clippy, type-design rules, `cargo test`, dependency-review, `cargo-deny`; actions
   locked in `.github/workflows/actions.lock` and verified with `gh actions-lock --verify`) and
   Dependabot (cargo +
   actions, grouped, 7-day cooldown).
-- **`Makefile`** — `build`, `fmt`, `lint`, `conventions`, `test`, `deny`, `css-build`, `run`, `help`.
+- **`Makefile`** — `build`, `fmt`, `lint`, `conventions`, `test`, `deny`, `ci`, `css-build`, `run`, `help`.
 - **`CLAUDE.md` + `.claude/rules/`** — conventions for the `rust-agents` Claude Code plugin
   (branching, Conventional Commits, continuous improvement).
 - **`docs/`** — the patterns, with copy-pasteable code (see below).

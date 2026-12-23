@@ -111,12 +111,18 @@ impl Crate {
     }
 }
 
+/// The directory of every crate under `root`'s `crates/`, sorted.
+pub(super) fn crate_dirs(root: &Path) -> Result<Vec<PathBuf>, Error> {
+    let mut dirs = entries(&root.join("crates"))?;
+    dirs.retain(|dir| dir.join("Cargo.toml").is_file());
+    Ok(dirs)
+}
+
 /// Every crate under `root`'s `crates/`, in order of path.
 pub(super) fn crates(root: &Path) -> Result<Vec<Crate>, Error> {
-    entries(&root.join("crates"))?
-        .into_iter()
-        .filter(|dir| dir.join("Cargo.toml").is_file())
-        .map(|dir| Crate::read(root, &dir))
+    crate_dirs(root)?
+        .iter()
+        .map(|dir| Crate::read(root, dir))
         .collect()
 }
 
@@ -178,7 +184,7 @@ fn rust_files(src: &Path) -> Result<Vec<PathBuf>, Error> {
 }
 
 /// `file` under `root`, with `/` separators.
-fn relative(root: &Path, file: &Path) -> String {
+pub(super) fn relative(root: &Path, file: &Path) -> String {
     file.strip_prefix(root)
         .unwrap_or(file)
         .to_string_lossy()

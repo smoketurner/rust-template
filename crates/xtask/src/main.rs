@@ -1,5 +1,6 @@
 //! Workspace automation, run as `cargo xtask <command>`.
 
+mod ci;
 mod conventions;
 
 use std::io::{self, Write as _};
@@ -19,7 +20,9 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Task {
-    /// Check the type-design rules Clippy cannot (docs/type-design.md)
+    /// Run every check a change must pass before it merges
+    Ci(ci::Args),
+    /// Check the type-design rules Clippy cannot (docs/type-design.md) and the configuration
     Conventions,
 }
 
@@ -30,17 +33,19 @@ fn main() -> anyhow::Result<ExitCode> {
         .parent()
         .and_then(Path::parent)
         .context("the xtask crate is not at <root>/crates/xtask")?;
-    match task {
+    let passed = match task {
+        Task::Ci(args) => args.run(root)? == ci::Outcome::Passed,
         Task::Conventions => {
             let report = conventions::check(root)?;
             writeln!(io::stdout().lock(), "{report}")?;
-            Ok(if report.problems.is_empty() {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::FAILURE
-            })
+            report.problems.is_empty()
         }
-    }
+    };
+    Ok(if passed {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
 }
 
 #[cfg(test)]

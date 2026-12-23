@@ -2,8 +2,9 @@
 
 Your workspace members live here. The template ships two tooling crates:
 
-- **`xtask`** — workspace automation, run as `cargo xtask <command>`. `cargo xtask conventions`
-  checks the type-design rules Clippy cannot ([`docs/type-design.md`](../docs/type-design.md)).
+- **`xtask`** — workspace automation, run as `cargo xtask <command>`. `cargo xtask ci` runs
+  every check a change must pass. `cargo xtask conventions` checks the type-design rules Clippy
+  cannot ([`docs/type-design.md`](../docs/type-design.md)) and the workspace configuration.
   Keep it; it checks every crate you add.
 - **`deps-lock`** — a code-free anchor crate that pins every `[workspace.dependencies]` entry
   into `Cargo.lock` so Dependabot and `cargo update` keep the menu current before real crates exist (see
@@ -64,5 +65,7 @@ Notes:
 - Don't add a `[lints.clippy]` table to a member: Cargo replaces the inherited workspace
   table rather than merging it, so the crate loses every baseline lint. Relax a lint with
   `#[expect(clippy::..., reason = "...")]` instead.
+- `cargo xtask conventions` checks the notes above. A dependency on a sibling crate may be a
+  plain `{ path = "../<name>-common" }`.
 - For binaries that open TLS connections, install the aws-lc-rs provider once at startup —
   see `docs/crypto.md`.

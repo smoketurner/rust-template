@@ -1,13 +1,14 @@
-//! `cargo xtask conventions`: the type-design rules of `docs/type-design.md` that a parser can
-//! check and Clippy does not. [`Rule`] lists them.
+//! `cargo xtask conventions`: the workspace's rules that neither the compiler nor Clippy checks.
 //!
-//! Only the `src/` of each crate under `crates/` is read, and test code in it is left out:
+//! [`config`] checks the manifests and tool configuration. The rest are the type-design rules of
+//! `docs/type-design.md` that a parser can check; [`Rule`] lists them. For those, only the `src/` of each crate under `crates/` is read, and test code in it is left out:
 //! `tests.rs`, `*_tests.rs` and `fixtures.rs` files, `tests` directories, and items and modules
 //! under `#[test]` or `#[cfg(test)]`.
 //!
 //! The rules read syntax, not types, so they match names: a type alias or a macro can hide a
 //! violation. A justified violation is listed in [`exceptions::FILE`] with its reason.
 
+mod config;
 mod exceptions;
 mod scan;
 mod source;
@@ -26,6 +27,11 @@ pub(crate) enum Error {
     Read { path: String, source: io::Error },
     #[error("cannot parse {path}")]
     Parse { path: String, source: syn::Error },
+    #[error("cannot parse {path}")]
+    ParseToml {
+        path: String,
+        source: toml::de::Error,
+    },
     #[error("{file}:{line}: want four tab-separated fields: rule, file, item and reason", file = exceptions::FILE)]
     ExceptionFields { line: usize },
     #[error("{file}:{line}: unknown rule `{rule}`", file = exceptions::FILE)]
@@ -95,6 +101,8 @@ pub(crate) enum Problem {
     Violation(Violation),
     /// An exception whose violation no longer exists.
     StaleException(Violation),
+    /// A configuration file that breaks a rule: the file, and what is wrong.
+    Config { file: String, what: String },
 }
 
 impl fmt::Display for Problem {
@@ -109,6 +117,7 @@ impl fmt::Display for Problem {
                 exceptions::FILE,
                 rule.name()
             ),
+            Self::Config { file, what } => write!(f, "{file}: {what}"),
         }
     }
 }
@@ -130,7 +139,7 @@ impl fmt::Display for Report {
         }
         write!(
             f,
-            "conventions: {} files read, {} exceptions, {} problems (docs/type-design.md)",
+            "conventions: {} files read, {} exceptions, {} problems",
             self.files,
             self.exceptions,
             self.problems.len()
@@ -138,7 +147,8 @@ impl fmt::Display for Report {
     }
 }
 
-/// Checks every crate of the workspace at `root` against the rules and the listed exceptions.
+/// Checks the configuration of the workspace at `root`, and every crate in it against the
+/// type-design rules and the listed exceptions.
 pub(crate) fn check(root: &Path) -> Result<Report, Error> {
     let mut files = 0_usize;
     let mut found = BTreeSet::new();
@@ -152,8 +162,9 @@ pub(crate) fn check(root: &Path) -> Result<Report, Error> {
     Ok(Report {
         files,
         exceptions: exceptions.len(),
-        problems: new
-            .map(Problem::Violation)
+        problems: config::check(root)?
+            .into_iter()
+            .chain(new.map(Problem::Violation))
             .chain(stale.map(Problem::StaleException))
             .collect(),
     })
