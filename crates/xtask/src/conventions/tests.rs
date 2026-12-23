@@ -442,14 +442,14 @@ fn a_dockerfile_builds_with_the_toolchain() {
     );
 }
 
-/// The problems of a workspace whose one DSQL migration is `sql`.
+/// The problems of a workspace whose DSQL migration is `sql`.
 fn migration_problems(name: &str, sql: &str) -> Vec<String> {
     let workspace = Workspace::new(name, "");
     workspace.write("crates/lib/migrations/postgres/0001_x.sql", sql);
     // SQLite runs these as they are.
     workspace.write(
         "crates/lib/migrations/sqlite/0001_x.sql",
-        "CREATE TABLE a (b TEXT REFERENCES c); CREATE INDEX i ON a (b);",
+        "CREATE TABLE a (b TEXT REFERENCES c ON DELETE RESTRICT); CREATE INDEX i ON a (b);",
     );
     workspace.problems()
 }
@@ -468,7 +468,10 @@ fn migrations_that_dsql_accepts_pass() {
         "CREATE FUNCTION f() RETURNS text LANGUAGE sql AS $body$ SELECT '$$;'; $body$;",
         "CREATE FUNCTION f(a int) RETURNS int LANGUAGE sql BEGIN ATOMIC \
          SELECT CASE WHEN a > 1 THEN 1 END; SELECT 2; END;",
-        "GRANT REFERENCES ON a TO b;",
+        "CREATE TABLE a (b UUID REFERENCES c, d UUID REFERENCES e ON DELETE RESTRICT \
+         ON UPDATE NO ACTION);",
+        "ALTER TABLE a ADD FOREIGN KEY (b) REFERENCES c NOT VALID;",
+        "ALTER TABLE a DROP COLUMN b CASCADE;",
     ] {
         assert_eq!(
             migration_problems("dsql-ok", sql),
@@ -483,7 +486,8 @@ fn migrations_that_break_a_rule_are_found() {
     let shared = "statement 2 shares its file with DDL, which DSQL runs alone; give it its own \
                   migration [migration-statements]";
     let index = "creates an index without ASYNC, which DSQL requires [sync-index]";
-    let key = "declares a foreign key; check the reference in code [foreign-key]";
+    let key = "has a foreign key that changes other rows; use NO ACTION or RESTRICT, and change \
+               them in code [cascade]";
     for (sql, expected) in [
         (
             "CREATE TABLE a (b TEXT); INSERT INTO a VALUES ('c');",
@@ -510,7 +514,7 @@ fn migrations_that_break_a_rule_are_found() {
             vec![format!("statement 1 {key}")],
         ),
         (
-            "ALTER TABLE a ADD FOREIGN KEY (b) REFERENCES c NOT VALID;",
+            "ALTER TABLE a ADD FOREIGN KEY (b) REFERENCES c on update set null NOT VALID;",
             vec![format!("statement 1 {key}")],
         ),
     ] {
@@ -520,4 +524,20 @@ fn migrations_that_break_a_rule_are_found() {
             .collect();
         assert_eq!(migration_problems("dsql-broken", sql), expected, "{sql}");
     }
+}
+
+#[test]
+fn sqlite_migrations_do_not_cascade_either() {
+    let workspace = Workspace::new("sqlite-cascade", "");
+    workspace.write(
+        "crates/lib/migrations/sqlite/0001_x.sql",
+        "CREATE TABLE a (b TEXT); CREATE TABLE c (d TEXT REFERENCES a ON DELETE SET DEFAULT);",
+    );
+    assert_eq!(
+        workspace.problems(),
+        [
+            "crates/lib/migrations/sqlite/0001_x.sql: statement 2 has a foreign key that changes \
+             other rows; use NO ACTION or RESTRICT, and change them in code [cascade]"
+        ]
+    );
 }

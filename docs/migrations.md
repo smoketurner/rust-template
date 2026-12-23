@@ -21,7 +21,8 @@ crates/<name>-server/
 ## Authoring rules (postgres/ dir)
 
 `cargo xtask conventions` checks three of these in every `crates/*/migrations/postgres/*.sql`: DDL is
-alone in its file, indexes are `ASYNC`, and there is no foreign key. Because a shipped migration is
+alone in its file, indexes are `ASYNC`, and no foreign key cascades. It checks the last in
+`migrations/sqlite/` too. Because a shipped migration is
 never edited, an old one that breaks a rule gets a line in `conventions-exceptions.tsv`
 (`type-design.md`, Exceptions).
 
@@ -35,9 +36,9 @@ never edited, an old one that breaks a rule gets a line in `conventions-exceptio
 - **Write migration SQL literally.** Don't generate it from the sea-query `Iden` enums
   (`sea-query.md`): they describe the schema as it is now, so a generated migration would
   change meaning as the schema evolves.
-- **UUID v7 primary keys** (client-supplied, `uuid::Uuid::now_v7()`), no `SERIAL`. No
-  `FOREIGN KEY`: this template keeps referential integrity, and deleting children, in code (see
-  `dsql.md`).
+- **UUID v7 primary keys** (client-supplied, `uuid::Uuid::now_v7()`), no `SERIAL`.
+- **Foreign keys are constraints only.** No `CASCADE`, `SET NULL` or `SET DEFAULT`: change the
+  children in code (see `dsql.md`). Declare the same keys in both directories.
 - **No triggers or PL/pgSQL.** DSQL has them since late 2026, but SQLite has no PL/pgSQL (see
   `dsql.md`).
 - **Indexes in their own file**, always `CREATE [UNIQUE] INDEX ASYNC`, even on an empty
@@ -52,7 +53,7 @@ never edited, an old one that breaks a rule gets a line in `conventions-exceptio
   as long as the columns line up.
 
 ```sql
--- postgres/0001_create_notes.sql  (one DDL statement, no FK, client-supplied UUID v7 PK)
+-- postgres/0001_create_notes.sql  (one DDL statement, client-supplied UUID v7 PK)
 CREATE TABLE notes (
     id         UUID PRIMARY KEY,
     title      VARCHAR(200) NOT NULL,

@@ -23,10 +23,11 @@ and code — this file is the gate, the doc is the detail.
 
 ## Data layer & DSQL → [docs/dsql.md](../../docs/dsql.md), [docs/migrations.md](../../docs/migrations.md)
 
-- [ ] **No `FOREIGN KEY`** in DDL, and so no cascades (a template choice: deletes stay visible
-      in code, and DSQL's checks cost extra reads and parent-row conflicts). Enforce referential integrity in
-      code: `SELECT … FOR KEY SHARE` the parent in the child write's transaction — a plain
-      `SELECT` doesn't conflict under DSQL's OCC.
+- [ ] **Foreign keys are constraints only**: no `CASCADE`, `SET NULL` or `SET DEFAULT` (a template
+      choice: deletes stay visible in code). Children are deleted in code, before the parent.
+- [ ] A relationship left without a foreign key for write throughput is checked in code:
+      `SELECT … FOR KEY SHARE` the parent in the child write's transaction — a plain `SELECT`
+      doesn't conflict under DSQL's OCC.
 - [ ] Every `numeric` column declares precision and scale (unsized becomes `numeric(18,6)`).
 - [ ] **UUID v7 primary keys**, client-generated via `uuid::Uuid::now_v7()` — not v4
       (`gen_random_uuid()`), not `SERIAL`/sequential PKs.

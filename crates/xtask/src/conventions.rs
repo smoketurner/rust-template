@@ -1,6 +1,6 @@
 //! `cargo xtask conventions`: the workspace's rules that neither the compiler nor Clippy checks.
 //!
-//! [`config`] checks the manifests and tool configuration, [`migrations`] the Aurora DSQL
+//! [`config`] checks the manifests and tool configuration, [`migrations`] the database
 //! migrations, and [`source`] how a crate lays out its tests. [`scan`] checks the type-design
 //! rules of `docs/type-design.md` that a parser can. For those, only the `src/` of each crate
 //! under `crates/` is read, and test code in it is left out:
@@ -58,8 +58,8 @@ pub(crate) enum Rule {
     MigrationStatements,
     /// A DSQL migration's `CREATE INDEX` without `ASYNC`.
     SyncIndex,
-    /// A DSQL migration that declares a foreign key.
-    ForeignKey,
+    /// A migration whose foreign key changes other rows: `CASCADE`, `SET NULL` or `SET DEFAULT`.
+    Cascade,
 }
 
 impl Rule {
@@ -71,7 +71,7 @@ impl Rule {
         Self::TestBinaries,
         Self::MigrationStatements,
         Self::SyncIndex,
-        Self::ForeignKey,
+        Self::Cascade,
     ];
 
     /// The name an exception lists the rule by.
@@ -84,7 +84,7 @@ impl Rule {
             Self::TestBinaries => "test-binaries",
             Self::MigrationStatements => "migration-statements",
             Self::SyncIndex => "sync-index",
-            Self::ForeignKey => "foreign-key",
+            Self::Cascade => "cascade",
         }
     }
 
@@ -103,7 +103,10 @@ impl Rule {
                 "shares its file with DDL, which DSQL runs alone; give it its own migration"
             }
             Self::SyncIndex => "creates an index without ASYNC, which DSQL requires",
-            Self::ForeignKey => "declares a foreign key; check the reference in code",
+            Self::Cascade => {
+                "has a foreign key that changes other rows; use NO ACTION or RESTRICT, and change them \
+                 in code"
+            }
         }
     }
 

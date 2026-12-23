@@ -1,6 +1,5 @@
-//! The rules for Aurora DSQL migrations (`docs/migrations.md`): the `.sql` files in each crate's
-//! `migrations/postgres/`. SQLite's are left out, because its migrator runs a whole file in one
-//! transaction.
+//! The rules for database migrations (`docs/migrations.md`): the `.sql` files in each crate's
+//! `migrations/postgres/`, which Aurora DSQL runs, and `migrations/sqlite/`.
 //!
 //! The files are split into statements and words, not parsed. Comments, strings and quoted names
 //! are skipped, and so is the body of a function, whose semicolons do not end the statement.
@@ -12,20 +11,30 @@ use std::path::Path;
 use super::source::{crate_dirs, entries, relative};
 use super::{Error, Rule, Violation};
 
-/// Where a crate keeps its DSQL migrations.
-const DIR: &str = "migrations/postgres";
+/// Where a crate keeps its migrations, and the rules for them. SQLite's migrator runs a whole file
+/// in one transaction and builds indexes at once, so only the rule about the schema applies.
+const DIRS: [(&str, &[Rule]); 2] = [
+    (
+        "migrations/postgres",
+        &[Rule::MigrationStatements, Rule::SyncIndex, Rule::Cascade],
+    ),
+    ("migrations/sqlite", &[Rule::Cascade]),
+];
 
 /// The first words of the statements that may share a transaction. DSQL runs DDL one statement at
 /// a time, and never together with these.
 const DATA_STATEMENTS: [&str; 5] = ["INSERT", "UPDATE", "DELETE", "SELECT", "WITH"];
 
+/// The length of the start of a foreign key's action, such as `ON DELETE CASCADE`.
+const ACTION_WORDS: usize = 3;
+
 /// Adds every violation of the migrations under `root` to `found`.
 pub(super) fn check(root: &Path, found: &mut BTreeSet<Violation>) -> Result<(), Error> {
-    for dir in crate_dirs(root)? {
-        let dir = dir.join(DIR);
-        if !dir.is_dir() {
-            continue;
-        }
+    let dirs = crate_dirs(root)?
+        .into_iter()
+        .flat_map(|krate| DIRS.map(|(dir, rules)| (krate.join(dir), rules)))
+        .filter(|(dir, _)| dir.is_dir());
+    for (dir, rules) in dirs {
         for path in entries(&dir)? {
             if path.extension().is_none_or(|extension| extension != "sql") {
                 continue;
@@ -35,15 +44,14 @@ pub(super) fn check(root: &Path, found: &mut BTreeSet<Violation>) -> Result<(), 
                 path: file.clone(),
                 source,
             })?;
-            found.extend(
-                violations(&sql)
-                    .into_iter()
-                    .map(|(rule, number)| Violation {
-                        rule,
-                        file: file.clone(),
-                        item: format!("statement {number}"),
-                    }),
-            );
+            let broken = violations(&sql)
+                .into_iter()
+                .filter(|(rule, _)| rules.contains(rule));
+            found.extend(broken.map(|(rule, number)| Violation {
+                rule,
+                file: file.clone(),
+                item: format!("statement {number}"),
+            }));
         }
     }
     Ok(())
@@ -60,8 +68,8 @@ fn violations(sql: &str) -> Vec<(Rule, usize)> {
         if statement.is_synchronous_index() {
             broken.push((Rule::SyncIndex, number));
         }
-        if statement.has_foreign_key() {
-            broken.push((Rule::ForeignKey, number));
+        if statement.cascades() {
+            broken.push((Rule::Cascade, number));
         }
     }
     broken
@@ -120,10 +128,16 @@ impl Statement {
             })
     }
 
-    /// Whether it gives a table a foreign key: `REFERENCES`, with or without `FOREIGN KEY`.
-    fn has_foreign_key(&self) -> bool {
+    /// Whether it gives a table a foreign key whose `ON DELETE` or `ON UPDATE` is `CASCADE`,
+    /// `SET NULL` or `SET DEFAULT`. No other clause of these statements has those three words.
+    fn cascades(&self) -> bool {
         (self.starts_with(&["CREATE", "TABLE"]) || self.starts_with(&["ALTER", "TABLE"]))
-            && self.words.iter().any(|word| word == "REFERENCES")
+            && self.words.windows(ACTION_WORDS).any(|words| {
+                matches!(words, [on, event, action]
+                    if on == "ON"
+                        && matches!(event.as_str(), "DELETE" | "UPDATE")
+                        && matches!(action.as_str(), "CASCADE" | "SET"))
+            })
     }
 }
 
