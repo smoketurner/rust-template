@@ -8,7 +8,7 @@ workflows:
         - 'actions/dependency-review-action@v5.0.1'
         - 'embarkstudios/cargo-deny-action@v2.1.5'
         - 'swatinem/rust-cache@v2.9.3'
-        - 'taiki-e/install-action@v2.90.12'
+        - 'taiki-e/install-action@v2.91.7'
 dependencies:
     'actions/checkout@v7.0.1':
         ref: 'v7.0.1'
@@ -30,8 +30,8 @@ dependencies:
         commit: 'sha1-d1527c8f67ef9af357290475d4af4b0fab8f12e0'
         owner_id: 580492
         repo_id: 298565987
-    'taiki-e/install-action@v2.90.12':
-        ref: 'v2.90.12'
-        commit: 'sha1-43dc658ea8a4fa76c68a84c0acd17c34169b6e2a'
+    'taiki-e/install-action@v2.91.7':
+        ref: 'v2.91.7'
+        commit: 'sha1-4fead11d320dd82fe0017341561c0da863a5896b'
         owner_id: 43724913
         repo_id: 442947557

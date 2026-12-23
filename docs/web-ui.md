@@ -182,7 +182,7 @@ struct IndexTemplate {
 
 ## Tailwind pipeline
 
-Tailwind CSS **v4.3.3** (standalone CLI). v4 is CSS-first — there is no `tailwind.config.js`.
+Tailwind CSS **v4.3.5** (standalone CLI). v4 is CSS-first — there is no `tailwind.config.js`.
 The single `@import` pulls in the framework and any `@theme`/`@source` customization lives in
 the same CSS file:
 

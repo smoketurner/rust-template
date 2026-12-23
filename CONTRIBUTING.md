@@ -9,7 +9,7 @@ Prerequisites:
   `pg_query`, PostgreSQL's parser
 - **cargo-nextest** — `cargo install --locked cargo-nextest`, for `make test` and `make ci`
 - **cargo-deny** — `cargo install --locked cargo-deny`, for `make deny` and `make ci`
-- **Tailwind CSS CLI** — v4.3.3 standalone CLI, for UI work (`make css-build`)
+- **Tailwind CSS CLI** — v4.3.5 standalone CLI, for UI work (`make css-build`)
 
 Common commands (`make help` lists all):
 
