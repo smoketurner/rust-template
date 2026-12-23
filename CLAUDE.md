@@ -87,7 +87,8 @@ make build        # cargo build --release
 make fmt          # cargo fmt --all
 make lint         # cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 make conventions  # cargo xtask conventions (type-design rules, workspace configuration)
-make test         # cargo test --locked --workspace --all-features
+make test         # cargo nextest run --locked --workspace --all-features
+make doc-test     # doc tests, which nextest does not run
 make ci           # cargo xtask ci: every check before a PR, as CI runs them
 make deny         # cargo deny check
 make crypto-gates # fail if ring or openssl-sys is in the dependency tree
@@ -98,9 +99,9 @@ make help         # list targets
 Run a specific test (once at least one crate exists):
 
 ```bash
-cargo test -p <crate> <test_name>    # one test (name filter) in one crate
-cargo test -p <crate>                # all tests in one crate
-cargo test --workspace <test_name>   # name filter across the workspace
+cargo nextest run -p <crate> <test_name>    # one test (name filter) in one crate
+cargo nextest run -p <crate>                # all tests in one crate
+cargo nextest run --workspace <test_name>   # name filter across the workspace
 ```
 
 > `crates/deps-lock` is a code-free anchor (see `crates/deps-lock/src/lib.rs`) and `xtask` has

@@ -12,7 +12,7 @@
 # The server binary embeds CSS via rust-embed; there is no Tailwind stage here,
 # so run `make css-build` before baking a target that builds `app-server`.
 
-# Keep this Rust version in sync with rust-toolchain.toml.
+# Same Rust version as rust-toolchain.toml (`cargo xtask conventions` checks it).
 FROM rust:1.100.1-alpine AS base
 # Build dependencies to compile aws-lc-rs from source on musl. No openssl:
 # this stack uses aws-lc-rs exclusively (deny.toml bans openssl/ring).

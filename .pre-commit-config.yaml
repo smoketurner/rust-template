@@ -77,8 +77,8 @@ repos:
         stages: [pre-push]
 
       - id: cargo-test
-        name: cargo test --all-features
-        entry: cargo test --all-features
+        name: cargo nextest run --all-features
+        entry: cargo nextest run --all-features
         language: system
         types: [rust]
         pass_filenames: false

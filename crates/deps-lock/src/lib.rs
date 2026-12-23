@@ -8,7 +8,7 @@
 //!
 //! - `cargo update` and Dependabot see and bump every pinned version, because
 //!   both read the manifest and `Cargo.lock`, which record the whole menu.
-//! - `cargo build`, `cargo clippy`, and `cargo test` compile none of the menu for
+//! - `cargo build`, `cargo clippy`, and `cargo nextest` compile none of the menu for
 //!   this crate, so CI stays fast even under `--all-features`.
 //!
 //! Note: because the anchored deps are unreachable in the build graph,

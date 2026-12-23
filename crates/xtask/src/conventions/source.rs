@@ -39,9 +39,12 @@ pub(super) struct Crate {
 }
 
 impl Crate {
-    /// Reads the crate in `dir`.
+    /// Reads the crate in `dir`. One that holds only `tests/` has no source to read.
     fn read(root: &Path, dir: &Path) -> Result<Self, Error> {
         let src = dir.join("src");
+        if !src.is_dir() {
+            return Ok(Self::default());
+        }
         let has_library = src.join("lib.rs").is_file();
         let mut parsed = Vec::new();
         let mut test_modules = Vec::new();
@@ -146,7 +149,7 @@ pub(super) fn is_test(attrs: &[Attribute]) -> bool {
 }
 
 /// The paths in `dir`, sorted.
-fn entries(dir: &Path) -> Result<Vec<PathBuf>, Error> {
+pub(super) fn entries(dir: &Path) -> Result<Vec<PathBuf>, Error> {
     let read = || -> std::io::Result<Vec<PathBuf>> {
         fs::read_dir(dir)?
             .map(|entry| entry.map(|entry| entry.path()))

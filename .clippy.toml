@@ -47,6 +47,7 @@ absolute-paths-allowed-crates = [
     "i18n_embed_fl",
     "jiff",
     "mime_guess",
+    "pg_query",
     "proptest",
     "rust_embed",
     "rustls",

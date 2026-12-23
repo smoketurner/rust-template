@@ -3,7 +3,8 @@
 //! - Every external `[workspace.dependencies]` entry is pinned to an exact version (or a git
 //!   `rev`), sets `default-features = false`, is in `.clippy.toml`'s
 //!   `absolute-paths-allowed-crates`, and is mirrored in `crates/deps-lock` while that exists.
-//! - The toolchain is an exact release, the same as the workspace's `rust-version`.
+//! - The toolchain is an exact release, the same as the workspace's `rust-version` and the `rust`
+//!   image of each Dockerfile at the root.
 //! - Every crate inherits its package fields, lints and dependencies from the workspace.
 //! - Every cargo-deny exception has a reason.
 
@@ -13,7 +14,7 @@ use std::path::Path;
 
 use toml::{Table, Value};
 
-use super::source::{crate_dirs, relative};
+use super::source::{crate_dirs, entries, relative};
 use super::{Error, Problem};
 
 const MANIFEST: &str = "Cargo.toml";
@@ -46,7 +47,14 @@ pub(super) fn check(root: &Path) -> Result<Vec<Problem>, Error> {
     if root.join(ANCHOR).is_file() {
         problems.anchor(&manifest, &read(root, ANCHOR)?);
     }
-    problems.toolchain(&manifest, &read(root, TOOLCHAIN)?);
+    let toolchain = read(root, TOOLCHAIN)?;
+    problems.toolchain(&manifest, &toolchain);
+    for path in entries(root)? {
+        let file = relative(root, &path);
+        if file.starts_with("Dockerfile") && !file.ends_with(".dockerignore") {
+            problems.dockerfile(&file, &read_text(root, &file)?, &toolchain);
+        }
+    }
     for dir in crate_dirs(root)? {
         let file = relative(root, &dir.join(MANIFEST));
         problems.member(&file, &read(root, &file)?);
@@ -55,15 +63,20 @@ pub(super) fn check(root: &Path) -> Result<Vec<Problem>, Error> {
     Ok(problems.found)
 }
 
-fn read(root: &Path, file: &str) -> Result<Table, Error> {
-    let text = fs::read_to_string(root.join(file)).map_err(|source| Error::Read {
-        path: file.to_owned(),
-        source,
-    })?;
-    text.parse().map_err(|source| Error::ParseToml {
+fn read_text(root: &Path, file: &str) -> Result<String, Error> {
+    fs::read_to_string(root.join(file)).map_err(|source| Error::Read {
         path: file.to_owned(),
         source,
     })
+}
+
+fn read(root: &Path, file: &str) -> Result<Table, Error> {
+    read_text(root, file)?
+        .parse()
+        .map_err(|source| Error::ParseToml {
+            path: file.to_owned(),
+            source,
+        })
 }
 
 #[derive(Default)]
@@ -141,7 +154,7 @@ impl Problems {
     }
 
     fn toolchain(&mut self, manifest: &Table, toolchain: &Table) {
-        let channel = nested(toolchain, &["toolchain", "channel"]).and_then(Value::as_str);
+        let channel = channel(toolchain);
         let is_exact = channel.is_some_and(|channel| {
             matches!(*channel.split('.').collect::<Vec<_>>(), [major, minor, patch]
                 if [major, minor, patch].iter().all(|part| part.parse::<u32>().is_ok()))
@@ -158,6 +171,28 @@ impl Problems {
                 TOOLCHAIN,
                 "channel differs from Cargo.toml's rust-version".to_owned(),
             );
+        }
+    }
+
+    /// The tag of every `rust` image that `text` builds from starts with the toolchain's release.
+    fn dockerfile(&mut self, file: &str, text: &str, toolchain: &Table) {
+        let images = text.lines().filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let is_from = words.next()?.eq_ignore_ascii_case("FROM");
+            let image = words.find(|word| !word.starts_with("--"))?;
+            is_from.then_some(image)
+        });
+        for image in images {
+            let name = image.rsplit('/').next().unwrap_or(image);
+            let Some(tag) = name.strip_prefix("rust:") else {
+                continue;
+            };
+            if tag.split(['-', '@']).next() != channel(toolchain) {
+                self.push(
+                    file,
+                    format!("image `{image}` is not of {TOOLCHAIN}'s release"),
+                );
+            }
         }
     }
 
@@ -199,6 +234,11 @@ impl Problems {
             }
         }
     }
+}
+
+/// The release `rust-toolchain.toml` names.
+fn channel(toolchain: &Table) -> Option<&str> {
+    nested(toolchain, &["toolchain", "channel"]).and_then(Value::as_str)
 }
 
 /// The value at `path`, a key in each table on the way.

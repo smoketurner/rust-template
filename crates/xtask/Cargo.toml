@@ -15,6 +15,7 @@ workspace = true
 [dependencies]
 anyhow    = { workspace = true, features = ["std"] }
 clap      = { workspace = true, features = ["std", "derive", "help", "usage", "error-context"] }
+pg_query  = { workspace = true }
 syn       = { workspace = true, features = ["full", "parsing", "visit"] }
 thiserror = { workspace = true, features = ["std"] }
 toml      = { workspace = true, features = ["parse", "serde", "std"] }

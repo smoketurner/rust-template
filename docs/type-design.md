@@ -179,5 +179,8 @@ prints it, and the reason. Lines starting with `#` are comments. For example:
 magic-number	crates/app-server/src/hash.rs	fnv1a:16777619	the FNV prime, named by its function
 ```
 
+The rules for migrations (`migrations.md`) take exceptions the same way. The item is what the
+failure names: a statement of the file, such as `statement 1`, or a column, such as `notes.body`.
+
 The check fails on a line with no reason, and on a line whose violation is gone. The template
 ships no such file, because it has no exceptions.

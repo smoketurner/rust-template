@@ -5,7 +5,9 @@
 Prerequisites:
 
 - **Rust** — pinned in `rust-toolchain.toml`; install via [rustup](https://rustup.rs/)
-- **cmake** + **clang** — build dependency of `aws-lc-rs`
+- **cmake** + **clang** — build dependencies of `aws-lc-rs`; `xtask` needs clang for
+  `pg_query`, PostgreSQL's parser
+- **cargo-nextest** — `cargo install --locked cargo-nextest`, for `make test` and `make ci`
 - **cargo-deny** — `cargo install --locked cargo-deny`, for `make deny` and `make ci`
 - **Tailwind CSS CLI** — v4.3.3 standalone CLI, for UI work (`make css-build`)
 
@@ -16,7 +18,8 @@ make build   # cargo build --release
 make fmt     # cargo fmt --all
 make lint    # clippy with -D warnings
 make conventions  # type-design rules (docs/type-design.md)
-make test    # cargo test --workspace --all-features
+make test    # cargo nextest run --workspace --all-features
+make doc-test  # doc tests, which nextest does not run
 make deny    # cargo deny check
 make ci      # every check above, as CI runs them
 ```
@@ -26,7 +29,7 @@ make ci      # every check above, as CI runs them
 Run the gate:
 
 ```bash
-cargo xtask ci     # fmt, conventions, crypto-gates, deny, clippy and test; --skip <step> leaves one out
+cargo xtask ci     # fmt, conventions, crypto-gates, deny, clippy, test and doc-test; --skip <step> leaves one out
 ```
 
 Then check your change against the review gates in

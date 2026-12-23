@@ -23,10 +23,11 @@ and code — this file is the gate, the doc is the detail.
 
 ## Data layer & DSQL → [docs/dsql.md](../../docs/dsql.md), [docs/migrations.md](../../docs/migrations.md)
 
-- [ ] **No `FOREIGN KEY`** in DDL (a template choice: DSQL enforces them, at the cost of
-      extra reads and parent-row conflicts on every write). Enforce referential integrity in
-      code: `SELECT … FOR KEY SHARE` the parent in the child write's transaction — a plain
-      `SELECT` doesn't conflict under DSQL's OCC.
+- [ ] **Relationships are checked in code**, not with foreign keys (a template choice: DSQL's
+      constraints add reads to every write on both tables). `SELECT … FOR KEY SHARE` the parent in
+      the child write's transaction — a plain `SELECT` doesn't conflict under DSQL's OCC.
+- [ ] Children are deleted in code, before the parent. A foreign key, where a project does want
+      one, never has `CASCADE`, `SET NULL` or `SET DEFAULT`.
 - [ ] Every `numeric` column declares precision and scale (unsized becomes `numeric(18,6)`).
 - [ ] **UUID v7 primary keys**, client-generated via `uuid::Uuid::now_v7()` — not v4
       (`gen_random_uuid()`), not `SERIAL`/sequential PKs.
@@ -42,8 +43,9 @@ and code — this file is the gate, the doc is the detail.
       `40001`).
 - [ ] Bulk writes chunked under the per-transaction row/byte limits; pool `max_lifetime` is
       **below the ~60-min** connection cap.
-- [ ] No unsupported features: triggers, materialized views, PL/pgSQL, extensions, temp
-      tables, `TRUNCATE`, `money`/`enum`/custom types.
+- [ ] No unsupported features: materialized views, extensions, temp tables, `TRUNCATE`,
+      `money`/`enum`/custom types.
+- [ ] No triggers or PL/pgSQL (a template choice: DSQL supports them, SQLite has no PL/pgSQL).
 - [ ] Queries built with sea-query through the `db_*!` dispatch macros — **no raw SQL in
       handlers**, and both backends covered.
 
@@ -81,7 +83,7 @@ following, so review for them:
 ## Before opening a PR
 
 ```bash
-cargo xtask ci     # fmt, conventions, crypto-gates, deny, clippy and test; --skip <step> leaves one out
+cargo xtask ci     # fmt, conventions, crypto-gates, deny, clippy, test and doc-test; --skip <step> leaves one out
 ```
 
 See
