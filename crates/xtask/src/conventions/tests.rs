@@ -402,24 +402,6 @@ fn a_crate_without_source_is_checked() {
 }
 
 #[test]
-fn a_crate_builds_one_test_binary() {
-    let workspace = Workspace::new("test-binaries", "");
-    workspace.write("crates/lib/tests/it/main.rs", "mod store;\n");
-    workspace.write("crates/lib/tests/it/store.rs", "");
-    workspace.write("crates/lib/tests/common/mod.rs", "");
-    workspace.write("crates/lib/tests/data.txt", "");
-    assert_eq!(workspace.items(Rule::TestBinaries), Vec::<String>::new());
-    workspace.write("crates/lib/tests/store.rs", "");
-    assert_eq!(
-        workspace.problems(),
-        [
-            "crates/lib: tests builds several binaries, and each one links the crate; make them \
-             modules of one, tests/it/main.rs [test-binaries]"
-        ]
-    );
-}
-
-#[test]
 fn a_dockerfile_builds_with_the_toolchain() {
     let workspace = Workspace::new("dockerfile", "");
     workspace.write(

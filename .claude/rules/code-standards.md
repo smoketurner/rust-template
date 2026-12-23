@@ -83,7 +83,7 @@ following, so review for them:
 ## Before opening a PR
 
 ```bash
-cargo xtask ci     # fmt, conventions, crypto-gates, deny, clippy and test; --skip <step> leaves one out
+cargo xtask ci     # fmt, conventions, crypto-gates, deny, clippy, test and doc-test; --skip <step> leaves one out
 ```
 
 See

@@ -22,7 +22,7 @@ struct Step {
 }
 
 /// The steps, cheapest first.
-const STEPS: [Step; 6] = [
+const STEPS: [Step; 7] = [
     Step {
         name: "fmt",
         program: "cargo",
@@ -60,7 +60,19 @@ const STEPS: [Step; 6] = [
     Step {
         name: "test",
         program: "cargo",
-        args: &["test", "--locked", "--workspace", "--all-features"],
+        args: &[
+            "nextest",
+            "run",
+            "--locked",
+            "--workspace",
+            "--all-features",
+        ],
+    },
+    // cargo-nextest does not run doc tests.
+    Step {
+        name: "doc-test",
+        program: "cargo",
+        args: &["test", "--doc", "--locked", "--workspace", "--all-features"],
     },
 ];
 

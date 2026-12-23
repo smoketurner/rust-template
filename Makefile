@@ -12,7 +12,7 @@ CARGO ?= cargo
 #   make css-build SERVER_CRATE=my-server
 SERVER_CRATE ?= app-server
 
-.PHONY: all build check clean fmt fmt-check lint conventions test test-coverage test-mutants deny crypto-gates ci hooks css-dev css-build run help
+.PHONY: all build check clean fmt fmt-check lint conventions test doc-test test-coverage test-mutants deny crypto-gates ci hooks css-dev css-build run help
 
 all: build
 
@@ -41,15 +41,18 @@ lint: ## Run clippy with warnings denied
 conventions: ## Check type-design rules and the workspace configuration
 	$(CARGO) xtask conventions
 
-test: ## Run unit tests
-	$(CARGO) test --locked --workspace --all-features
+test: ## Run unit and integration tests (requires cargo-nextest)
+	$(CARGO) nextest run --locked --workspace --all-features
 
-test-coverage: ## Generate an HTML coverage report (requires cargo-llvm-cov)
-	$(CARGO) llvm-cov --workspace --html
+doc-test: ## Run doc tests, which cargo-nextest does not
+	$(CARGO) test --doc --locked --workspace --all-features
+
+test-coverage: ## Generate an HTML coverage report (requires cargo-llvm-cov and cargo-nextest)
+	$(CARGO) llvm-cov nextest --workspace --html
 	@echo "Coverage report: target/llvm-cov/html/index.html"
 
-test-mutants: ## Run mutation testing (requires cargo-mutants)
-	$(CARGO) mutants
+test-mutants: ## Run mutation testing (requires cargo-mutants and cargo-nextest)
+	$(CARGO) mutants --test-tool nextest
 
 deny: ## Check advisories, licenses, bans, and sources
 	$(CARGO) deny check

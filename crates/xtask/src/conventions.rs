@@ -52,8 +52,6 @@ pub(crate) enum Rule {
     BareId,
     /// A numeric literal other than 0, 1 and 2 in a function body.
     MagicNumber,
-    /// A crate whose `tests/` builds more than one binary.
-    TestBinaries,
     /// A DSQL migration with DDL and another statement.
     MigrationStatements,
     /// A DSQL migration's `CREATE INDEX` without `ASYNC`.
@@ -63,12 +61,11 @@ pub(crate) enum Rule {
 }
 
 impl Rule {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 7] = [
         Self::StringError,
         Self::FreeFnOnType,
         Self::BareId,
         Self::MagicNumber,
-        Self::TestBinaries,
         Self::MigrationStatements,
         Self::SyncIndex,
         Self::Cascade,
@@ -81,7 +78,6 @@ impl Rule {
             Self::FreeFnOnType => "free-fn-on-type",
             Self::BareId => "bare-id",
             Self::MagicNumber => "magic-number",
-            Self::TestBinaries => "test-binaries",
             Self::MigrationStatements => "migration-statements",
             Self::SyncIndex => "sync-index",
             Self::Cascade => "cascade",
@@ -95,10 +91,6 @@ impl Rule {
             Self::FreeFnOnType => "is a free function on a type of its crate; make it a method",
             Self::BareId => "is an ID as a raw integer or Uuid; give it a newtype",
             Self::MagicNumber => "is a magic number; name it as a constant",
-            Self::TestBinaries => {
-                "builds several binaries, and each one links the crate; make them modules of one, \
-                 tests/it/main.rs"
-            }
             Self::MigrationStatements => {
                 "shares its file with DDL, which DSQL runs alone; give it its own migration"
             }
@@ -187,7 +179,6 @@ pub(crate) fn check(root: &Path) -> Result<Report, Error> {
         files = files.saturating_add(krate.files.len());
         scan::Scan::run(&krate, &mut found);
     }
-    source::check_tests(root, &mut found)?;
     migrations::check(root, &mut found)?;
     let exceptions = exceptions::read(root)?;
     let new = found.difference(&exceptions).cloned();

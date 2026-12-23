@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use syn::{Attribute, Fields, Item};
 
-use super::{Error, Rule, Violation};
+use super::Error;
 
 /// Which code a file is part of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,33 +127,6 @@ pub(super) fn crates(root: &Path) -> Result<Vec<Crate>, Error> {
         .iter()
         .map(|dir| Crate::read(root, dir))
         .collect()
-}
-
-/// Adds every crate under `root` that builds more than one test binary to `found`. Cargo makes a
-/// binary of each `tests/*.rs` and each `tests/*/main.rs`.
-pub(super) fn check_tests(root: &Path, found: &mut BTreeSet<Violation>) -> Result<(), Error> {
-    for dir in crate_dirs(root)? {
-        let tests = dir.join("tests");
-        if !tests.is_dir() {
-            continue;
-        }
-        let binaries = entries(&tests)?
-            .into_iter()
-            .filter(|path| {
-                path.join("main.rs").is_file()
-                    || (path.is_file()
-                        && path.extension().is_some_and(|extension| extension == "rs"))
-            })
-            .count();
-        if binaries > 1 {
-            found.insert(Violation {
-                rule: Rule::TestBinaries,
-                file: relative(root, &dir),
-                item: "tests".to_owned(),
-            });
-        }
-    }
-    Ok(())
 }
 
 /// Whether the attributes mark test code: `#[test]`, or a `#[cfg(...)]` that names `test`, such

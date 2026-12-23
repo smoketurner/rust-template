@@ -33,7 +33,7 @@ Customize the conventions below for this project.
 Pre-commit checks:
 
 ```bash
-cargo xtask ci     # fmt, conventions, crypto-gates, deny, clippy and test; --skip <step> leaves one out
+cargo xtask ci     # fmt, conventions, crypto-gates, deny, clippy, test and doc-test; --skip <step> leaves one out
 ```
 
 - For changes touching the **data layer, crypto/TLS, or dependencies**, verify the review
