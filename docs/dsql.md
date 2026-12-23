@@ -35,8 +35,8 @@ Supported and commonly used: `uuid`, `text`/`varchar`, integer/`numeric`/float t
 `inet`/`cidr`/`macaddr` (since 2026-11-18), views, `SAVEPOINT` (since 2026-12-16),
 `CREATE DOMAIN`, `GENERATED ALWAYS AS (expr) STORED` columns, partial and expression indexes,
 `SELECT … FOR UPDATE` / `FOR KEY SHARE`, `CREATE STATISTICS`, and `FOREIGN KEY` constraints
-(since August 2026; this template uses them without cascades — see
-[Foreign keys, without cascades](#foreign-keys-without-cascades)).
+(since August 2026, but not recommended here — see
+[Referential integrity in code](#referential-integrity-in-code)).
 
 Sources: [supported SQL features](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-supported-sql-features.html),
 [supported data types](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-supported-data-types.html),
@@ -189,44 +189,47 @@ Sources: [concurrency control](https://docs.aws.amazon.com/aurora-dsql/latest/us
 [savepoints](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/savepoint-syntax-support.html),
 [troubleshooting](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/troubleshooting.html).
 
-## Foreign keys, without cascades
+## Referential integrity in code
 
-Declare a `FOREIGN KEY` for a relationship, as a constraint only: leave out `ON DELETE` and
-`ON UPDATE` (the default is `NO ACTION`) or write `RESTRICT`. Never use `CASCADE`, `SET NULL` or
-`SET DEFAULT`; `cargo xtask conventions` rejects them in both migration directories.
+DSQL has enforced `FOREIGN KEY` constraints since August 2026, and its migration guide recommends
+them. This template recommends checking relationships in code instead, because of the reads. AWS
+says: "All data manipulation language (DML) operations on referenced or referencing tables incur
+extra reads to guarantee referential integrity." In code, only the writes that can break a
+relationship pay for a check.
 
-```sql
-CREATE TABLE comments (
-    id      UUID PRIMARY KEY,
-    note_id UUID NOT NULL REFERENCES notes (id),
-    body    TEXT NOT NULL
-);
+**Adding a child, or moving it to another parent:** in one transaction, read the parent with
+`FOR KEY SHARE`, stop if it is gone, then write the child.
+
+```rust
+let parent = Query::select()
+    .column(Notes::Id)
+    .from(Notes::Table)
+    .and_where(Expr::col(Notes::Id).eq(note_id))
+    .lock(LockType::KeyShare)
+    .to_owned();
 ```
 
-**Why no cascades.** They change rows that no query in the code names. AWS warns that those rows
-count toward the 3,000-row transaction limit "and can cause unexpected failures", so deleting a
-parent with too many children fails. Delete the children in code, in batches, then the parent. The
-constraint catches a child the code missed: the delete fails with SQLSTATE `23503`. That is a bug
-to fix, not an error to retry.
+**Deleting a parent:** delete its children first, in batches under the 3,000-row limit. Then, in one
+transaction, delete any children that are left and the parent.
 
-**How DSQL checks them.** It reads the other table at the transaction's snapshot and applies
-`FOR KEY SHARE` to the parent row. If another transaction deletes the parent or changes its key
-columns, whichever commits second fails with `40001`, and the retry runs the check again. Updates
-to the parent's other columns don't conflict.
+Both need these:
 
-- **Every write to either table pays extra reads.** AWS says to benchmark before adding a
-  constraint. On a table too hot for that, leave it out and check the parent with
-  `SELECT … FOR KEY SHARE` in the child write's transaction. A plain `SELECT` never conflicts, so a
-  parent deleted before the commit would leave an orphan. In sea-query that is
-  `.lock(LockType::KeyShare)`; `SqliteQueryBuilder` omits the clause, which is safe because SQLite
-  allows one writer at a time.
-- **Index the child's column** when parents are deleted or children are listed by parent. The
-  constraint does not create an index.
-- **Adding one to an existing table** takes `ADD CONSTRAINT … NOT VALID`, then
-  `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` in a second migration.
+- **One transaction.** The `db_*!` macros in `sea-query.md` run each statement on the pool, so begin
+  a transaction for the check and the write. Retry the whole of it on `40001`.
+- **`FOR KEY SHARE`, not a plain `SELECT`.** A plain `SELECT` never conflicts, so a parent deleted
+  before the commit would leave an orphan. With the clause, whichever transaction commits second
+  fails with `40001`, and its retry sees the change. Updates to the parent's non-key columns don't
+  conflict. `SqliteQueryBuilder` omits the clause, which is safe because SQLite allows one writer at
+  a time.
+- **An index on the child's parent column**, to find the children.
 
-SQLite enforces foreign keys only when a connection turns them on. SQLx does so by default, so
-don't turn off `SqliteConnectOptions::foreign_keys`.
+Nothing in the database catches a write that skips the check, so keep the writes to a table in its
+store, and test that a child of a missing parent is refused.
+
+**If a project does want a foreign key**, benchmark it first, as AWS advises, and declare it as a
+constraint only: `NO ACTION` (the default) or `RESTRICT`. `CASCADE`, `SET NULL` and `SET DEFAULT`
+change rows that no query in the code names, and AWS warns that those rows count toward the
+transaction limit "and can cause unexpected failures". `cargo xtask conventions` rejects all three.
 
 Sources: [foreign keys](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-foreign-key-constraints.html),
 [`CREATE TABLE`](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/create-table-syntax-support.html),
@@ -265,8 +268,8 @@ multi-tenancy). Where they differ, this doc and `code-standards.md` win.
 ## Design checklist
 
 - [ ] UUID v7 primary keys, client-generated; no `gen_random_uuid()` (v4) or `SERIAL`
-- [ ] Foreign keys as constraints only: no `CASCADE`, `SET NULL` or `SET DEFAULT`; children are
-      deleted in code, before the parent
+- [ ] Relationships checked in code: `FOR KEY SHARE` on the parent, in the child write's transaction;
+      children deleted before the parent. No foreign keys by default, and never one that cascades
 - [ ] No triggers or PL/pgSQL
 - [ ] One DDL statement per migration file; never DDL + DML together
 - [ ] Every index via `CREATE INDEX ASYNC` + `sys.wait_for_job`, even on an empty table

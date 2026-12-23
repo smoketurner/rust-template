@@ -37,8 +37,9 @@ never edited, an old one that breaks a rule gets a line in `conventions-exceptio
   (`sea-query.md`): they describe the schema as it is now, so a generated migration would
   change meaning as the schema evolves.
 - **UUID v7 primary keys** (client-supplied, `uuid::Uuid::now_v7()`), no `SERIAL`.
-- **Foreign keys are constraints only.** No `CASCADE`, `SET NULL` or `SET DEFAULT`: change the
-  children in code (see `dsql.md`). Declare the same keys in both directories.
+- **No foreign keys by default.** Check relationships in code (see `dsql.md`), and index the child's
+  parent column. A project that does want one never uses `CASCADE`, `SET NULL` or `SET DEFAULT`, and
+  declares it in both directories.
 - **No triggers or PL/pgSQL.** DSQL has them since late 2026, but SQLite has no PL/pgSQL (see
   `dsql.md`).
 - **Indexes in their own file**, always `CREATE [UNIQUE] INDEX ASYNC`, even on an empty
