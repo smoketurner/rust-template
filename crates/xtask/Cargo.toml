@@ -1,0 +1,20 @@
+# Workspace automation, run as `cargo xtask <command>` (alias in .cargo/config.toml).
+[package]
+name                   = "xtask"
+description            = "Workspace automation, run as cargo xtask"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow    = { workspace = true, features = ["std"] }
+clap      = { workspace = true, features = ["std", "derive", "help", "usage", "error-context"] }
+syn       = { workspace = true, features = ["full", "parsing", "visit"] }
+thiserror = { workspace = true, features = ["std"] }
+toml      = { workspace = true, features = ["parse", "serde", "std"] }

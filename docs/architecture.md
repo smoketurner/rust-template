@@ -63,15 +63,18 @@ workspace = true
 ```
 
 This applies the panic-prevention, cast, and arithmetic denies plus clippy `pedantic`
-(as warnings) from the root. Without it, a crate silently escapes the baseline.
+(as warnings) from the root. Without it, a crate would escape the
+baseline, so `cargo xtask conventions` fails on a crate that does not inherit it.
 
 ## Build & test flow
 
 ```bash
 make check   # cargo check --workspace --all-targets --all-features
 make lint    # clippy with -D warnings
+make conventions  # type-design rules Clippy cannot check (type-design.md)
 make test    # cargo test --workspace --all-features
 make deny    # cargo deny check (advisories, licenses, bans)
+make ci      # all of the above, as CI runs them
 ```
 
 Tests use SQLite in-memory (`sqlite::memory:`) so they need no external services. The

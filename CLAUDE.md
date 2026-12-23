@@ -7,9 +7,10 @@ It also drives the `rust-agents` Claude Code plugin (conventions live in `.claud
 ## What this is
 
 An opinionated **template repository** for Rust services. It ships configuration, lints,
-CI, supply-chain policy, and documented patterns, plus one code-free member crate —
-`crates/deps-lock` — that anchors the `[workspace.dependencies]` menu into `Cargo.lock`
-so Dependabot and `cargo update` can keep the pins current before you add real crates.
+CI, supply-chain policy, and documented patterns, plus two tooling crates:
+`crates/deps-lock`, a code-free anchor that puts the `[workspace.dependencies]` menu into
+`Cargo.lock` so Dependabot and `cargo update` can keep the pins current before you add real
+crates, and `crates/xtask`, the automation behind `cargo xtask`.
 The chosen stack:
 
 - **Workspace** of crates under `crates/` (edition 2024, resolver 3, MSRV 1.100.1)
@@ -28,8 +29,8 @@ Cargo.toml            # virtual workspace: deps menu + strict lints + profiles
 .rustfmt.toml         # stable-only formatting
 deny.toml             # advisories, license allow-list, OpenSSL/ring bans
 rust-toolchain.toml   # pinned 1.100.1 + rustfmt + clippy
-Makefile              # build / fmt / lint / test / deny / css / run
-crates/               # deps-lock anchor crate + YOUR crates — see crates/README.md
+Makefile              # build / fmt / lint / conventions / test / deny / ci / css / run
+crates/               # deps-lock + xtask tooling crates + YOUR crates — see crates/README.md
 docs/                 # the stack patterns, with code
 .claude/rules/        # branching, commits, continuous-improvement conventions
 ```
@@ -50,11 +51,15 @@ docs/                 # the stack patterns, with code
   `default-features = false`. Crates opt into features explicitly. When adding a dependency,
   look up the current version and add it there, not in the member crate (and mirror it
   into `crates/deps-lock` and `.clippy.toml`'s `absolute-paths-allowed-crates`).
+  `cargo xtask conventions` checks all of this.
 - **Errors:** `thiserror` for library crates, `anyhow` for binaries.
 - **Logging:** `tracing` (`error!`/`warn!`/`info!`/`debug!`), never `println!`.
 - **Date/time:** `jiff`, not `chrono` or `time`.
 - **Database IDs:** UUID v7, client-generated (`uuid::Uuid::now_v7()`) — never v4.
-- **Types:** newtypes over primitives, enums for state machines, `let...else` for early returns.
+- **Types:** newtypes over primitives, enums over `bool` parameters and for state machines,
+  methods over free functions, named constants over magic numbers, `let...else` for early
+  returns. The rules are in `docs/type-design.md`; Clippy and `cargo xtask conventions`
+  check them. Fix a finding in the change that introduces it.
 - **Commits:** Conventional Commits (`.claude/rules/commits-and-issues.md`). No AI/co-author
   trailers. Never push to `main` — branch and PR.
 
@@ -80,8 +85,10 @@ data-layer, crypto, or dependency change:
 ```bash
 make build        # cargo build --release
 make fmt          # cargo fmt --all
-make lint         # cargo clippy --workspace --all-targets --all-features -- -D warnings
-make test         # cargo test --workspace --all-features
+make lint         # cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+make conventions  # cargo xtask conventions (type-design rules, workspace configuration)
+make test         # cargo test --locked --workspace --all-features
+make ci           # cargo xtask ci: every check before a PR, as CI runs them
 make deny         # cargo deny check
 make crypto-gates # fail if ring or openssl-sys is in the dependency tree
 make css-build    # build + minify Tailwind for the server crate
@@ -96,8 +103,8 @@ cargo test -p <crate>                # all tests in one crate
 cargo test --workspace <test_name>   # name filter across the workspace
 ```
 
-> `crates/deps-lock` is a code-free anchor (see `crates/deps-lock/src/lib.rs`); it compiles
-> nothing, so most cargo commands stay near-instant until you add real crates.
+> `crates/deps-lock` is a code-free anchor (see `crates/deps-lock/src/lib.rs`) and `xtask` has
+> few dependencies, so most cargo commands stay quick until you add real crates.
 > Coverage and mutation testing are local-only: `make test-coverage`, `make test-mutants`.
 
 ## Where to read more

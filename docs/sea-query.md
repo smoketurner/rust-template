@@ -146,6 +146,9 @@ they retry with backoff. On SQLite the predicate never matches, so the body runs
 
 ```rust
 pub const MAX_DSQL_RETRIES: u32 = 3;
+const BASE_BACKOFF_MS: u64 = 25;
+/// The delay stops doubling after this many attempts.
+const MAX_BACKOFF_DOUBLINGS: u32 = 5;
 
 pub fn is_retryable(e: &sqlx::Error) -> bool {
     matches!(
@@ -155,7 +158,7 @@ pub fn is_retryable(e: &sqlx::Error) -> bool {
 }
 
 pub fn backoff(attempt: u32) -> std::time::Duration {
-    std::time::Duration::from_millis(25u64.saturating_mul(1 << attempt.min(5)))
+    std::time::Duration::from_millis(BASE_BACKOFF_MS.saturating_mul(1 << attempt.min(MAX_BACKOFF_DOUBLINGS)))
 }
 
 #[macro_export]

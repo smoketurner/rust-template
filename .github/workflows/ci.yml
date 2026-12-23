@@ -18,10 +18,8 @@ env:
   # invalidating the build cache the way RUSTFLAGS="-D warnings" would.
   CARGO_BUILD_WARNINGS: deny
 
-# NOTE: the workspace ships no crates yet, so fmt/clippy/test/deny report
-# "no members" until you add the first crate under crates/. CI goes green
-# once a crate exists. (See README.md.)
-
+# `cargo xtask ci` runs the same checks locally. A test in crates/xtask/src/ci.rs fails when a
+# command here differs from its step there.
 jobs:
   fmt:
     name: Format
@@ -112,7 +110,9 @@ jobs:
           shared-key: "clippy-${{ runner.os }}"
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
-      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Type-design rules and workspace configuration
+        run: cargo xtask conventions
       - name: No ring or OpenSSL in the runtime tree
         run: make crypto-gates
 
@@ -148,7 +148,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
       - name: Run tests
-        run: cargo test --locked --workspace
+        run: cargo test --locked --workspace --all-features
 
   dependency-review:
     name: Dependency Review

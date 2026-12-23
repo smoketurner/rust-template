@@ -54,6 +54,9 @@ The backend dispatch for queries lives in `sea-query.md` (the `db_fetch_*!` macr
 use std::time::Duration;
 use sqlx::sqlite::{SqliteAutoVacuum, SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
 
+/// How long a statement waits for another writer's lock.
+const SQLITE_BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
 async fn connect_sqlite(url: &str) -> anyhow::Result<Pool> {
     let opts = url
         .parse::<SqliteConnectOptions>()?
@@ -61,7 +64,7 @@ async fn connect_sqlite(url: &str) -> anyhow::Result<Pool> {
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
         .auto_vacuum(SqliteAutoVacuum::Incremental)
-        .busy_timeout(Duration::from_secs(5));
+        .busy_timeout(SQLITE_BUSY_TIMEOUT);
 
     let pool = sqlx::SqlitePool::connect_with(opts).await?;
     Ok(Pool::Sqlite(pool))
@@ -80,8 +83,18 @@ DSQL has no password — you connect with a short-lived IAM token. Generation is
 use aws_config::{BehaviorVersion, Region};
 use aws_sdk_dsql::auth_token::{AuthTokenGenerator, Config as DsqlAuthConfig};
 
+/// The kind of database role a token signs in as.
+#[derive(Clone, Copy)]
+enum DsqlRole { Admin, Custom }
+
+impl DsqlRole {
+    fn of_user(user: &str) -> Self {
+        if user == "admin" { Self::Admin } else { Self::Custom }
+    }
+}
+
 /// Generate a DSQL IAM auth token (used as the Postgres password).
-async fn dsql_token(hostname: &str, region: &str, admin: bool) -> anyhow::Result<String> {
+async fn dsql_token(hostname: &str, region: &str, role: DsqlRole) -> anyhow::Result<String> {
     let sdk_config = aws_config::load_defaults(BehaviorVersion::latest()).await;
     let generator = AuthTokenGenerator::new(
         DsqlAuthConfig::builder()
@@ -89,10 +102,9 @@ async fn dsql_token(hostname: &str, region: &str, admin: bool) -> anyhow::Result
             .region(Region::new(region.to_owned()))
             .build()?,
     );
-    let token = if admin {
-        generator.db_connect_admin_auth_token(&sdk_config).await?
-    } else {
-        generator.db_connect_auth_token(&sdk_config).await?
+    let token = match role {
+        DsqlRole::Admin => generator.db_connect_admin_auth_token(&sdk_config).await?,
+        DsqlRole::Custom => generator.db_connect_auth_token(&sdk_config).await?,
     };
     Ok(token.to_string())
 }
@@ -105,31 +117,40 @@ Build the pool with the token as the password, TLS verification on, and a `max_l
 use std::time::Duration;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 
+const POSTGRES_PORT: u16 = 5432;
+const MAX_CONNECTIONS: u32 = 10;
+/// Below DSQL's 60-minute connection cap.
+const MAX_LIFETIME: Duration = Duration::from_secs(55 * 60);
+const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
+const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
+/// A connection idle for longer than this is pinged before it is used.
+const PING_AFTER_IDLE: Duration = Duration::from_secs(30);
+
 async fn connect_dsql(url: &str) -> anyhow::Result<Pool> {
     let parsed = url::Url::parse(url)?;
     let host = parsed.host_str().context("DSQL url missing host")?.to_owned();
     let region = region_from_host(&host)?;            // parse `...dsql.<region>.on.aws`
     let user = if parsed.username().is_empty() { "admin" } else { parsed.username() };
 
-    let token = dsql_token(&host, &region, user == "admin").await?;
+    let token = dsql_token(&host, &region, DsqlRole::of_user(user)).await?;
 
     let connect_opts = PgConnectOptions::new()
         .host(&host)
-        .port(5432)
+        .port(POSTGRES_PORT)
         .database("postgres")
         .username(user)
         .password(&token)
         .ssl_mode(PgSslMode::VerifyFull);
 
     let pool = PgPoolOptions::new()
-        .max_connections(10)
+        .max_connections(MAX_CONNECTIONS)
         .min_connections(1)
-        .max_lifetime(Duration::from_secs(55 * 60))   // < DSQL's 60-min cap
-        .idle_timeout(Duration::from_secs(300))
-        .acquire_timeout(Duration::from_secs(5))
+        .max_lifetime(MAX_LIFETIME)
+        .idle_timeout(IDLE_TIMEOUT)
+        .acquire_timeout(ACQUIRE_TIMEOUT)
         .test_before_acquire(false)
         .before_acquire(|conn, meta| Box::pin(async move {
-            if meta.idle_for.as_secs() > 30 {
+            if meta.idle_for > PING_AFTER_IDLE {
                 sqlx::Connection::ping(conn).await?;
             }
             Ok(true)
@@ -170,7 +191,7 @@ refresh interval shorter than the token TTL.
 ```rust
 async fn test_pool() -> Pool {
     let pool = Pool::connect("sqlite::memory:").await.expect("connect");
-    crate::migrate(&pool).await.expect("migrate");  // see migrations.md
+    pool.migrate().await.expect("migrate");  // see migrations.md
     pool
 }
 ```

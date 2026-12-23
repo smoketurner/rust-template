@@ -71,14 +71,17 @@ CREATE TABLE notes (
 ## Running them
 
 ```rust
-pub async fn migrate(pool: &Pool) -> anyhow::Result<()> {
-    match pool {
-        Pool::Sqlite(p) => {
-            sqlx::migrate!("./migrations/sqlite").run(p).await?;
+// In the `impl Pool` of `database.md`: one `impl` per type in a module (`type-design.md`).
+impl Pool {
+    pub async fn migrate(&self) -> anyhow::Result<()> {
+        match self {
+            Self::Sqlite(p) => {
+                sqlx::migrate!("./migrations/sqlite").run(p).await?;
+            }
+            Self::Postgres(p) => run_dsql_migrations(p).await?,
         }
-        Pool::Postgres(p) => run_dsql_migrations(p).await?,
+        Ok(())
     }
-    Ok(())
 }
 ```
 

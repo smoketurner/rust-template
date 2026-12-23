@@ -8,6 +8,12 @@ avoid-breaking-exported-api = false
 cognitive-complexity-threshold = 30
 too-many-lines-threshold       = 100
 
+# Type design (docs/type-design.md). `fn_params_excessive_bools` (in `pedantic`)
+# reports any `bool` parameter: an enum says at the call site what the choice is.
+# `multiple_inherent_impl` reports a second `impl` of a type in the same module.
+max-fn-params-bools      = 0
+inherent-impl-lint-scope = "module"
+
 # Short names that are acceptable below the min-chars threshold.
 allowed-idents-below-min-chars = ["x", "y", "z", "i", "j", "k", "n", "s", "e", "id", "db", "tx", "rx", "ok"]
 
@@ -50,10 +56,12 @@ absolute-paths-allowed-crates = [
     "serde",
     "serde_json",
     "sqlx",
+    "syn",
     "thiserror",
     "tokio",
     "tokio_rustls",
     "tokio_util",
+    "toml",
     "tower",
     "tower_governor",
     "tower_http",

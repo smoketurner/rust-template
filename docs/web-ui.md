@@ -31,12 +31,14 @@ pub struct AppState {
     pub store: crate::db::Store,
 }
 
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(handlers::index))
         .route("/static/{*path}", get(static_handler))
         .layer(axum::middleware::from_fn(i18n::negotiate_layer))
-        .layer(TimeoutLayer::new(Duration::from_secs(30)))
+        .layer(TimeoutLayer::new(REQUEST_TIMEOUT))
         .with_state(state)
 }
 ```

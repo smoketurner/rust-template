@@ -30,13 +30,10 @@ Customize the conventions below for this project.
 
 ## Before Creating a PR
 
-Pre-commit checks (these require at least one crate under `crates/`):
+Pre-commit checks:
 
 ```bash
-cargo fmt --all --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --locked --workspace
-cargo deny check
+cargo xtask ci     # fmt, conventions, crypto-gates, deny, clippy and test; --skip <step> leaves one out
 ```
 
 - For changes touching the **data layer, crypto/TLS, or dependencies**, verify the review
