@@ -392,3 +392,132 @@ fn cargo_deny_exceptions_have_a_reason() {
         ]
     );
 }
+
+#[test]
+fn a_crate_without_source_is_checked() {
+    let workspace = Workspace::new("no-src", "");
+    workspace.write("crates/it/Cargo.toml", MEMBER);
+    workspace.write("crates/it/tests/it/main.rs", STRINGLY);
+    assert_eq!(workspace.problems(), Vec::<String>::new());
+}
+
+#[test]
+fn a_crate_builds_one_test_binary() {
+    let workspace = Workspace::new("test-binaries", "");
+    workspace.write("crates/lib/tests/it/main.rs", "mod store;\n");
+    workspace.write("crates/lib/tests/it/store.rs", "");
+    workspace.write("crates/lib/tests/common/mod.rs", "");
+    workspace.write("crates/lib/tests/data.txt", "");
+    assert_eq!(workspace.items(Rule::TestBinaries), Vec::<String>::new());
+    workspace.write("crates/lib/tests/store.rs", "");
+    assert_eq!(
+        workspace.problems(),
+        [
+            "crates/lib: tests builds several binaries, and each one links the crate; make them \
+             modules of one, tests/it/main.rs [test-binaries]"
+        ]
+    );
+}
+
+#[test]
+fn a_dockerfile_builds_with_the_toolchain() {
+    let workspace = Workspace::new("dockerfile", "");
+    workspace.write(
+        "Dockerfile",
+        "# FROM rust:1.0.0\nFROM --platform=linux/amd64 rust:1.99.0-alpine AS a\n\
+         FROM docker.io/library/rust:1.99.0@sha256:00\nFROM alpine:3 AS rust\n",
+    );
+    workspace.write("Dockerfile.build.dockerignore", "FROM rust:1.0.0\n");
+    assert_eq!(workspace.problems(), Vec::<String>::new());
+    workspace.write(
+        "Dockerfile.build",
+        "from rust:1.99.1-alpine\nFROM rust:1.99\n",
+    );
+    assert_eq!(
+        workspace.problems(),
+        [
+            "Dockerfile.build: image `rust:1.99.1-alpine` is not of rust-toolchain.toml's release",
+            "Dockerfile.build: image `rust:1.99` is not of rust-toolchain.toml's release",
+        ]
+    );
+}
+
+/// The problems of a workspace whose one DSQL migration is `sql`.
+fn migration_problems(name: &str, sql: &str) -> Vec<String> {
+    let workspace = Workspace::new(name, "");
+    workspace.write("crates/lib/migrations/postgres/0001_x.sql", sql);
+    // SQLite runs these as they are.
+    workspace.write(
+        "crates/lib/migrations/sqlite/0001_x.sql",
+        "CREATE TABLE a (b TEXT REFERENCES c); CREATE INDEX i ON a (b);",
+    );
+    workspace.problems()
+}
+
+#[test]
+fn migrations_that_dsql_accepts_pass() {
+    for sql in [
+        "",
+        "-- CREATE INDEX i ON a (b);\nCREATE TABLE a (b TEXT DEFAULT 'it''s; REFERENCES c');;\n",
+        "/* one; /* nested; */ two; */ CREATE UNIQUE INDEX ASYNC i ON a (b)",
+        "create index async i on a (b);",
+        "CREATE TABLE \"a;b\" (\"references\" TEXT DEFAULT E'\\';');",
+        "INSERT INTO a VALUES ($1); UPDATE a SET b = 1; WITH c AS (SELECT 1) DELETE FROM a;",
+        "CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN x := 1; RETURN NEW; \
+         END; $$;",
+        "CREATE FUNCTION f() RETURNS text LANGUAGE sql AS $body$ SELECT '$$;'; $body$;",
+        "CREATE FUNCTION f(a int) RETURNS int LANGUAGE sql BEGIN ATOMIC \
+         SELECT CASE WHEN a > 1 THEN 1 END; SELECT 2; END;",
+        "GRANT REFERENCES ON a TO b;",
+    ] {
+        assert_eq!(
+            migration_problems("dsql-ok", sql),
+            Vec::<String>::new(),
+            "{sql}"
+        );
+    }
+}
+
+#[test]
+fn migrations_that_break_a_rule_are_found() {
+    let shared = "statement 2 shares its file with DDL, which DSQL runs alone; give it its own \
+                  migration [migration-statements]";
+    let index = "creates an index without ASYNC, which DSQL requires [sync-index]";
+    let key = "declares a foreign key; check the reference in code [foreign-key]";
+    for (sql, expected) in [
+        (
+            "CREATE TABLE a (b TEXT); INSERT INTO a VALUES ('c');",
+            vec![shared.to_owned()],
+        ),
+        (
+            "INSERT INTO a VALUES (1); DROP TABLE b;",
+            vec![shared.to_owned()],
+        ),
+        (
+            "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; END; DROP TABLE a;",
+            vec![shared.to_owned()],
+        ),
+        (
+            "CREATE INDEX i ON a (b);",
+            vec![format!("statement 1 {index}")],
+        ),
+        (
+            "CREATE UNIQUE INDEX i ON a (b);",
+            vec![format!("statement 1 {index}")],
+        ),
+        (
+            "CREATE TABLE a (b UUID REFERENCES c ON DELETE CASCADE);",
+            vec![format!("statement 1 {key}")],
+        ),
+        (
+            "ALTER TABLE a ADD FOREIGN KEY (b) REFERENCES c NOT VALID;",
+            vec![format!("statement 1 {key}")],
+        ),
+    ] {
+        let expected: Vec<String> = expected
+            .iter()
+            .map(|problem| format!("crates/lib/migrations/postgres/0001_x.sql: {problem}"))
+            .collect();
+        assert_eq!(migration_problems("dsql-broken", sql), expected, "{sql}");
+    }
+}

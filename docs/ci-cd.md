@@ -17,6 +17,7 @@
   by full version tag (`@v7.0.1`); the lockfile records the commit behind each tag, including
   transitive dependencies. Machine-generated — never edit it by hand.
 - **`.github/dependabot.yml`** — `cargo` + `github-actions`, weekly, grouped, 7-day cooldown.
+  `.cargo/config.toml` holds a local `cargo update` to the same 7 days.
 
 These cover everything a library/workspace needs. The pieces below produce and ship
 **binaries/containers**. They mirror what `smoketurner/devbox` and `vouch-sh/vouch` do.

@@ -1,2 +1,9 @@
 [alias]
 xtask = "run --quiet --locked --package xtask --"
+
+# Cargo resolves a registry version only once it has been published for a week, which leaves time
+# for a bad release to be yanked. Dependabot's cooldown (.github/dependabot.yml) matches. To take
+# a fix sooner:
+#   cargo update -p <crate> --config 'registry.global-min-publish-age="0 days"'
+[registry]
+global-min-publish-age = "7 days"

@@ -35,7 +35,8 @@ load-bearing decisions already made.
 - **`crates/xtask`** — `cargo xtask ci` runs every check a change must pass.
   `cargo xtask conventions` checks the type-design rules Clippy cannot (named IDs, named
   constants, methods over free functions, error enums) and the workspace configuration
-  (exact dependency pins, inherited lints).
+  (exact dependency pins, inherited lints, Dockerfile Rust version, one test binary per crate, DSQL
+  migrations).
 - **`.github/`** — CI (fmt, clippy, type-design rules, `cargo test`, dependency-review, `cargo-deny`; actions
   locked in `.github/workflows/actions.lock` and verified with `gh actions-lock --verify`) and
   Dependabot (cargo +

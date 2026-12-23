@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use syn::{Attribute, Fields, Item};
 
-use super::Error;
+use super::{Error, Rule, Violation};
 
 /// Which code a file is part of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,9 +39,12 @@ pub(super) struct Crate {
 }
 
 impl Crate {
-    /// Reads the crate in `dir`.
+    /// Reads the crate in `dir`. One that holds only `tests/` has no source to read.
     fn read(root: &Path, dir: &Path) -> Result<Self, Error> {
         let src = dir.join("src");
+        if !src.is_dir() {
+            return Ok(Self::default());
+        }
         let has_library = src.join("lib.rs").is_file();
         let mut parsed = Vec::new();
         let mut test_modules = Vec::new();
@@ -126,6 +129,33 @@ pub(super) fn crates(root: &Path) -> Result<Vec<Crate>, Error> {
         .collect()
 }
 
+/// Adds every crate under `root` that builds more than one test binary to `found`. Cargo makes a
+/// binary of each `tests/*.rs` and each `tests/*/main.rs`.
+pub(super) fn check_tests(root: &Path, found: &mut BTreeSet<Violation>) -> Result<(), Error> {
+    for dir in crate_dirs(root)? {
+        let tests = dir.join("tests");
+        if !tests.is_dir() {
+            continue;
+        }
+        let binaries = entries(&tests)?
+            .into_iter()
+            .filter(|path| {
+                path.join("main.rs").is_file()
+                    || (path.is_file()
+                        && path.extension().is_some_and(|extension| extension == "rs"))
+            })
+            .count();
+        if binaries > 1 {
+            found.insert(Violation {
+                rule: Rule::TestBinaries,
+                file: relative(root, &dir),
+                item: "tests".to_owned(),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Whether the attributes mark test code: `#[test]`, or a `#[cfg(...)]` that names `test`, such
 /// as `cfg(test)` or `cfg(any(test, feature = "x"))`. The workspace denies `cfg(not(test))`
 /// (`clippy::cfg_not_test`), so it is not told apart.
@@ -146,7 +176,7 @@ pub(super) fn is_test(attrs: &[Attribute]) -> bool {
 }
 
 /// The paths in `dir`, sorted.
-fn entries(dir: &Path) -> Result<Vec<PathBuf>, Error> {
+pub(super) fn entries(dir: &Path) -> Result<Vec<PathBuf>, Error> {
     let read = || -> std::io::Result<Vec<PathBuf>> {
         fs::read_dir(dir)?
             .map(|entry| entry.map(|entry| entry.path()))

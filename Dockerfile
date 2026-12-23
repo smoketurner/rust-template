@@ -57,7 +57,7 @@ RUN cd crates/app-server \
     && /app/tailwindcss -i styles/input.css -o static/css/output.css --minify
 
 # cargo-chef base stage — shared between planner and builder.
-# Keep this Rust version in sync with rust-toolchain.toml.
+# Same Rust version as rust-toolchain.toml (`cargo xtask conventions` checks it).
 FROM rust:1.100.1-alpine AS chef
 RUN cargo install cargo-chef --locked
 WORKDIR /app

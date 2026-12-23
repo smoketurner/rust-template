@@ -91,6 +91,9 @@ webpki-roots         = { version = "=1.0.12", default-features = false }
 # This is the strict baseline. Tests that legitimately need to panic opt out
 # locally, e.g. `#[expect(clippy::unwrap_used, reason = "test asserts Ok")]`.
 # ---------------------------------------------------------------------------
+[workspace.lints.cargo]
+unused_dependencies = "deny"
+
 [workspace.lints.rust]
 unsafe_code           = "deny"
 unreachable_pub       = "warn"
@@ -213,6 +216,7 @@ empty_drop              = "deny"
 trait_duplication_in_bounds = "deny"
 type_repetition_in_bounds = "deny"
 iter_on_single_items    = "deny"
+iter_with_drain         = "deny"
 iter_on_empty_collections = "deny"
 nonstandard_macro_braces = "deny"
 derive_partial_eq_without_eq = "deny"

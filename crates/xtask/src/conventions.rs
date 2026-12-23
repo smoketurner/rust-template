@@ -1,7 +1,9 @@
 //! `cargo xtask conventions`: the workspace's rules that neither the compiler nor Clippy checks.
 //!
-//! [`config`] checks the manifests and tool configuration. The rest are the type-design rules of
-//! `docs/type-design.md` that a parser can check; [`Rule`] lists them. For those, only the `src/` of each crate under `crates/` is read, and test code in it is left out:
+//! [`config`] checks the manifests and tool configuration, [`migrations`] the Aurora DSQL
+//! migrations, and [`source`] how a crate lays out its tests. [`scan`] checks the type-design
+//! rules of `docs/type-design.md` that a parser can. For those, only the `src/` of each crate
+//! under `crates/` is read, and test code in it is left out:
 //! `tests.rs`, `*_tests.rs` and `fixtures.rs` files, `tests` directories, and items and modules
 //! under `#[test]` or `#[cfg(test)]`.
 //!
@@ -10,6 +12,7 @@
 
 mod config;
 mod exceptions;
+mod migrations;
 mod scan;
 mod source;
 
@@ -38,7 +41,7 @@ pub(crate) enum Error {
     ExceptionRule { line: usize, rule: String },
 }
 
-/// A type-design rule.
+/// A rule that an exception can be made to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Rule {
     /// A function of a library that returns `Result<_, String>`.
@@ -49,14 +52,26 @@ pub(crate) enum Rule {
     BareId,
     /// A numeric literal other than 0, 1 and 2 in a function body.
     MagicNumber,
+    /// A crate whose `tests/` builds more than one binary.
+    TestBinaries,
+    /// A DSQL migration with DDL and another statement.
+    MigrationStatements,
+    /// A DSQL migration's `CREATE INDEX` without `ASYNC`.
+    SyncIndex,
+    /// A DSQL migration that declares a foreign key.
+    ForeignKey,
 }
 
 impl Rule {
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 8] = [
         Self::StringError,
         Self::FreeFnOnType,
         Self::BareId,
         Self::MagicNumber,
+        Self::TestBinaries,
+        Self::MigrationStatements,
+        Self::SyncIndex,
+        Self::ForeignKey,
     ];
 
     /// The name an exception lists the rule by.
@@ -66,6 +81,10 @@ impl Rule {
             Self::FreeFnOnType => "free-fn-on-type",
             Self::BareId => "bare-id",
             Self::MagicNumber => "magic-number",
+            Self::TestBinaries => "test-binaries",
+            Self::MigrationStatements => "migration-statements",
+            Self::SyncIndex => "sync-index",
+            Self::ForeignKey => "foreign-key",
         }
     }
 
@@ -76,6 +95,15 @@ impl Rule {
             Self::FreeFnOnType => "is a free function on a type of its crate; make it a method",
             Self::BareId => "is an ID as a raw integer or Uuid; give it a newtype",
             Self::MagicNumber => "is a magic number; name it as a constant",
+            Self::TestBinaries => {
+                "builds several binaries, and each one links the crate; make them modules of one, \
+                 tests/it/main.rs"
+            }
+            Self::MigrationStatements => {
+                "shares its file with DDL, which DSQL runs alone; give it its own migration"
+            }
+            Self::SyncIndex => "creates an index without ASYNC, which DSQL requires",
+            Self::ForeignKey => "declares a foreign key; check the reference in code",
         }
     }
 
@@ -148,7 +176,7 @@ impl fmt::Display for Report {
 }
 
 /// Checks the configuration of the workspace at `root`, and every crate in it against the
-/// type-design rules and the listed exceptions.
+/// [`Rule`]s and the listed exceptions.
 pub(crate) fn check(root: &Path) -> Result<Report, Error> {
     let mut files = 0_usize;
     let mut found = BTreeSet::new();
@@ -156,6 +184,8 @@ pub(crate) fn check(root: &Path) -> Result<Report, Error> {
         files = files.saturating_add(krate.files.len());
         scan::Scan::run(&krate, &mut found);
     }
+    source::check_tests(root, &mut found)?;
+    migrations::check(root, &mut found)?;
     let exceptions = exceptions::read(root)?;
     let new = found.difference(&exceptions).cloned();
     let stale = exceptions.difference(&found).cloned();

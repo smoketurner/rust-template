@@ -5,7 +5,7 @@ transactional migrator; DSQL needs a custom runner because it rejects DDL inside
 statement transactions and builds indexes asynchronously (see `dsql.md`).
 
 > The DSQL rules here were last verified against the
-> [Aurora DSQL release notes](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/release-notes.html) on **2026-10-01**. Check the release notes for anything
+> [Aurora DSQL release notes](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/release-notes.html) on **2026-12-23**. Check the release notes for anything
 > newer before relying on them.
 
 ```
@@ -20,7 +20,13 @@ crates/<name>-server/
 
 ## Authoring rules (postgres/ dir)
 
-- **One DDL statement per file.** Never mix DDL and DML in one file.
+`cargo xtask conventions` checks three of these in every `crates/*/migrations/postgres/*.sql`: DDL is
+alone in its file, indexes are `ASYNC`, and there is no foreign key. Because a shipped migration is
+never edited, an old one that breaks a rule gets a line in `conventions-exceptions.tsv`
+(`type-design.md`, Exceptions).
+
+- **One DDL statement per file.** Never mix DDL and DML in one file. Several DML statements may share
+  one.
 - **Never edit a shipped migration.** Change the schema by adding a new numbered file in
   both directories. On SQLite, sqlx's migrator checksums each applied file and refuses a
   database whose recorded checksum no longer matches. The DSQL runner below records only
@@ -30,8 +36,10 @@ crates/<name>-server/
   (`sea-query.md`): they describe the schema as it is now, so a generated migration would
   change meaning as the schema evolves.
 - **UUID v7 primary keys** (client-supplied, `uuid::Uuid::now_v7()`), no `SERIAL`. No
-  `FOREIGN KEY`: DSQL enforces them, but this template keeps referential integrity in code
-  for write throughput (see `dsql.md`).
+  `FOREIGN KEY`: this template keeps referential integrity, and deleting children, in code (see
+  `dsql.md`).
+- **No triggers or PL/pgSQL.** DSQL has them since late 2026, but SQLite has no PL/pgSQL (see
+  `dsql.md`).
 - **Indexes in their own file**, always `CREATE [UNIQUE] INDEX ASYNC`, even on an empty
   table (see `dsql.md`). Limits: ≤ 24 indexes/table, ≤ 8 columns/index, ≤ 1 KiB key. Convert
   Postgres index types — `CONCURRENTLY` → `ASYNC`, `USING gin/gist/brin` → btree. Partial

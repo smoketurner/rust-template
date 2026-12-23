@@ -65,6 +65,8 @@ Notes:
 - Don't add a `[lints.clippy]` table to a member: Cargo replaces the inherited workspace
   table rather than merging it, so the crate loses every baseline lint. Relax a lint with
   `#[expect(clippy::..., reason = "...")]` instead.
+- Put integration tests in one binary: `tests/it/main.rs`, with a module for each topic. Cargo links
+  the crate again for every file directly under `tests/`.
 - `cargo xtask conventions` checks the notes above. A dependency on a sibling crate may be a
   plain `{ path = "../<name>-common" }`.
 - For binaries that open TLS connections, install the aws-lc-rs provider once at startup —
