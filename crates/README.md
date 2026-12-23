@@ -1,10 +1,15 @@
 # crates/
 
-Your workspace members live here. The template ships one: **`deps-lock`**, a code-free
-anchor crate that pins every `[workspace.dependencies]` entry into `Cargo.lock` so
-Dependabot and `cargo update` keep the menu current before real crates exist (see
-[`deps-lock/src/lib.rs`](deps-lock/src/lib.rs)). It compiles nothing — add your own crates
-alongside it.
+Your workspace members live here. The template ships two tooling crates:
+
+- **`xtask`** — workspace automation, run as `cargo xtask <command>`. `cargo xtask conventions`
+  checks the type-design rules Clippy cannot ([`docs/type-design.md`](../docs/type-design.md)).
+  Keep it; it checks every crate you add.
+- **`deps-lock`** — a code-free anchor crate that pins every `[workspace.dependencies]` entry
+  into `Cargo.lock` so Dependabot and `cargo update` keep the menu current before real crates exist (see
+  [`deps-lock/src/lib.rs`](deps-lock/src/lib.rs)). It compiles nothing.
+
+Add your own crates alongside them.
 
 The root `Cargo.toml` picks up every crate via `members = ["crates/*"]`.
 

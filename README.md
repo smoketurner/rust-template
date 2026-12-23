@@ -5,9 +5,9 @@ configuration, supply-chain policy, CI, and Claude-agent conventions up front �
 documented patterns for the stack below — so a new project starts with the boring,
 load-bearing decisions already made.
 
-> This template ships **no crates**. The patterns are documented (with code) under
-> [`docs/`](docs/); you add real crates under [`crates/`](crates/). Until you do,
-> `cargo build` reports "no members" — that is expected.
+> This template ships **no application crates**, only two tooling ones (`deps-lock` and
+> `xtask`). The patterns are documented (with code) under [`docs/`](docs/); you add real
+> crates under [`crates/`](crates/).
 
 ## The stack
 
@@ -32,11 +32,13 @@ load-bearing decisions already made.
 - **`.rustfmt.toml`, `.clippy.toml`, `deny.toml`, `rust-toolchain.toml`, `.editorconfig`** —
   formatting, lint tuning, supply-chain policy (advisories, licenses, bans — OpenSSL/`ring`
   denied), and a pinned toolchain.
-- **`.github/`** — CI (fmt, clippy, `cargo test`, dependency-review, `cargo-deny`; actions
+- **`crates/xtask`** — `cargo xtask conventions`, which checks the type-design rules Clippy
+  cannot: named IDs, named constants, methods over free functions, error enums.
+- **`.github/`** — CI (fmt, clippy, type-design rules, `cargo test`, dependency-review, `cargo-deny`; actions
   locked in `.github/workflows/actions.lock` and verified with `gh actions-lock --verify`) and
   Dependabot (cargo +
   actions, grouped, 7-day cooldown).
-- **`Makefile`** — `build`, `fmt`, `lint`, `test`, `deny`, `css-build`, `run`, `help`.
+- **`Makefile`** — `build`, `fmt`, `lint`, `conventions`, `test`, `deny`, `css-build`, `run`, `help`.
 - **`CLAUDE.md` + `.claude/rules/`** — conventions for the `rust-agents` Claude Code plugin
   (branching, Conventional Commits, continuous improvement).
 - **`docs/`** — the patterns, with copy-pasteable code (see below).
@@ -49,7 +51,6 @@ load-bearing decisions already made.
 2. Rename: update `repository` / package names, `LICENSE-*` copyright, and the
    `SERVER_CRATE` default in the `Makefile`.
 3. Add your first crate under `crates/` — see [`crates/README.md`](crates/README.md).
-   Once one crate exists, CI and `cargo build` work.
 4. Read the docs as you wire up each layer.
 
 ## Documentation
@@ -57,6 +58,7 @@ load-bearing decisions already made.
 | Doc | Covers |
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Workspace layout, recommended crate split, lint inheritance |
+| [docs/type-design.md](docs/type-design.md) | Type-design rules, what checks each one, exceptions |
 | [docs/database.md](docs/database.md) | SQLite ↔ DSQL pool, IAM auth, connection lifecycle |
 | [docs/dsql.md](docs/dsql.md) | Aurora DSQL SQL constraints (the deep reference) |
 | [docs/migrations.md](docs/migrations.md) | Dual migration dirs, DSQL-safe runner, async indexes |

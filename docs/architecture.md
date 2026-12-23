@@ -70,6 +70,7 @@ This applies the panic-prevention, cast, and arithmetic denies plus clippy `peda
 ```bash
 make check   # cargo check --workspace --all-targets --all-features
 make lint    # clippy with -D warnings
+make conventions  # type-design rules Clippy cannot check (type-design.md)
 make test    # cargo test --workspace --all-features
 make deny    # cargo deny check (advisories, licenses, bans)
 ```

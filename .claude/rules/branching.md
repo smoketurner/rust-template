@@ -30,11 +30,12 @@ Customize the conventions below for this project.
 
 ## Before Creating a PR
 
-Pre-commit checks (these require at least one crate under `crates/`):
+Pre-commit checks:
 
 ```bash
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo xtask conventions
 cargo test --locked --workspace
 cargo deny check
 ```

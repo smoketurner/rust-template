@@ -68,6 +68,14 @@ repos:
         pass_filenames: false
         stages: [pre-push]
 
+      - id: conventions
+        name: cargo xtask conventions
+        entry: cargo xtask conventions
+        language: system
+        files: (\.rs|^conventions-exceptions\.tsv)$
+        pass_filenames: false
+        stages: [pre-push]
+
       - id: cargo-test
         name: cargo test --all-features
         entry: cargo test --all-features

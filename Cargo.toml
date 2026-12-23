@@ -1,10 +1,10 @@
 # Virtual workspace manifest for the rust-template.
 #
-# The only member shipped is `crates/deps-lock`: a code-free anchor that pins
+# Two tooling members ship. `crates/deps-lock` is a code-free anchor that pins
 # every `[workspace.dependencies]` entry into `Cargo.lock` so Dependabot and
 # `cargo update` can keep the menu current (see crates/deps-lock/src/lib.rs).
-# It compiles nothing. Add your own crates under `crates/` (see crates/README.md)
-# and the glob below picks them up.
+# `crates/xtask` is the workspace automation behind `cargo xtask`. Add your own
+# crates under `crates/` (see crates/README.md) and the glob below picks them up.
 #
 # Member crates inherit shared metadata, lints, and dependency pins from this
 # file with:
@@ -71,6 +71,7 @@ secrecy              = { version = "=0.10.3", default-features = false }
 serde                = { version = "=1.0.229", default-features = false }
 serde_json           = { version = "=1.0.154", default-features = false }
 sqlx                 = { version = "=0.9.1", default-features = false }
+syn                  = { version = "=3.0.10", default-features = false }
 thiserror            = { version = "=2.0.21", default-features = false }
 tokio                = { version = "=1.54.1", default-features = false }
 tokio-rustls         = { version = "=0.26.6", default-features = false }
@@ -150,6 +151,10 @@ float_cmp           = "deny"
 float_cmp_const     = "deny"
 lossy_float_literal = "deny"
 zero_divided_by_zero = "deny"
+
+# Type design (docs/type-design.md): one inherent `impl` per type in a module.
+# Configured in `.clippy.toml` (`inherent-impl-lint-scope`).
+multiple_inherent_impl = "deny"
 
 # Conversions / formatting that hide panics
 fallible_impl_from   = "deny"

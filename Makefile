@@ -1,7 +1,7 @@
 # Makefile for rust-template.
 #
-# NOTE: this template ships no crates yet, so cargo targets report
-# "no members" until you add one under crates/ (see crates/README.md).
+# NOTE: the template ships only tooling crates (deps-lock, xtask); add your own
+# under crates/ (see crates/README.md).
 
 -include .env
 export
@@ -12,7 +12,7 @@ CARGO ?= cargo
 #   make css-build SERVER_CRATE=my-server
 SERVER_CRATE ?= app-server
 
-.PHONY: all build check clean fmt fmt-check lint test test-coverage test-mutants deny crypto-gates hooks css-dev css-build run help
+.PHONY: all build check clean fmt fmt-check lint conventions test test-coverage test-mutants deny crypto-gates hooks css-dev css-build run help
 
 all: build
 
@@ -37,6 +37,9 @@ fmt-check: ## Verify formatting without writing
 
 lint: ## Run clippy with warnings denied
 	$(CARGO) clippy --workspace --all-targets --all-features -- -D warnings
+
+conventions: ## Check the type-design rules Clippy cannot (docs/type-design.md)
+	$(CARGO) xtask conventions
 
 test: ## Run unit tests
 	$(CARGO) test --workspace --all-features

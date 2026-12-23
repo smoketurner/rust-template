@@ -47,6 +47,20 @@ and code — this file is the gate, the doc is the detail.
 - [ ] Queries built with sea-query through the `db_*!` dispatch macros — **no raw SQL in
       handlers**, and both backends covered.
 
+## Type design → [docs/type-design.md](../../docs/type-design.md)
+
+`cargo clippy` and `cargo xtask conventions` check most of these rules. They cannot see the
+following, so review for them:
+
+- [ ] No `bool` struct fields that together encode one state; use an enum.
+- [ ] No `&'static str` or `Box<dyn Error>` as a library's error type.
+- [ ] No raw ID under a name the check does not match (`owner: Uuid`), or as a `String`.
+- [ ] No one-line helper with one caller, unless its name adds meaning.
+- [ ] No duplicated code that differs only in a type; use a generic or a trait.
+- [ ] A new constant is named for its meaning, not its value, and is not defined twice.
+- [ ] A new line in `conventions-exceptions.tsv` has a reason that holds. It is not there to
+      get a check to pass.
+
 ## Workspace hygiene → [docs/architecture.md](../../docs/architecture.md)
 
 - [ ] Every member crate declares `[lints] workspace = true` — no crate escapes the baseline.
@@ -69,10 +83,11 @@ and code — this file is the gate, the doc is the detail.
 ```bash
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo xtask conventions
 cargo test --locked --workspace
 cargo deny check
 ```
 
-(These require at least one crate under `crates/`.) See
+See
 [branching.md](branching.md) for the full pre-PR gate and
 [commits-and-issues.md](commits-and-issues.md) for commit format.

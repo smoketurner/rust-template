@@ -2,7 +2,7 @@
 #
 # Sample multi-stage Dockerfile: static musl binary in a distroless image.
 #
-# This template ships no crates yet, so this file will not build as-is. It
+# This template ships no application crates, so this file will not build as-is. It
 # assumes a server crate `app-server` (the Makefile's SERVER_CRATE default) and
 # a shared `app-common` crate — rename both to your crates once they exist.
 # Add COPY lines for any additional workspace members the build needs.
