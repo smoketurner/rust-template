@@ -55,13 +55,36 @@ and code — this file is the gate, the doc is the detail.
 following, so review for them:
 
 - [ ] No `bool` struct fields that together encode one state; use an enum.
-- [ ] No `&'static str` or `Box<dyn Error>` as a library's error type.
 - [ ] No raw ID under a name the check does not match (`owner: Uuid`), or as a `String`.
 - [ ] No one-line helper with one caller, unless its name adds meaning.
 - [ ] No duplicated code that differs only in a type; use a generic or a trait.
 - [ ] A new constant is named for its meaning, not its value, and is not defined twice.
 - [ ] A new line in `conventions-exceptions.tsv` has a reason that holds. It is not there to
       get a check to pass.
+
+## API design → [docs/api-design.md](../../docs/api-design.md)
+
+For what a library crate exports. Lints and `cargo xtask conventions` check the rest.
+
+- [ ] A public type has the common traits that make sense for it (`Clone`, `Eq`, `Hash`,
+      `Display`, `Default`), and a data structure has Serde's.
+- [ ] A type that holds a secret has a hand-written `Debug` that leaves it out.
+- [ ] Names keep one word order in the crate (`ParseIdError`, not also `IdParseError`), and `as_`,
+      `to_` and `into_` match what the conversion costs.
+- [ ] No out-parameters; return a tuple or a struct. A buffer that the caller reuses is allowed.
+- [ ] A struct with an invariant has private fields. A trait that others must not implement is
+      sealed.
+- [ ] A value with many or optional settings has a builder.
+- [ ] `Drop` neither fails nor blocks; a `close` method that returns `Result` does that work.
+- [ ] A documentation example shows why to use the item, not only how to call it.
+
+## Command lines → [docs/cli.md](../../docs/cli.md)
+
+- [ ] Colored output has a global `--color` (`always`, `auto`, `never`), and a pipe gets no color.
+- [ ] An environment variable has the application's prefix (shared names such as `DATABASE_URL`,
+      `AWS_*` and `RUST_LOG` excepted) and a flag, and the flag wins.
+- [ ] Output for programs is on stdout without color, and its format only gains keys.
+- [ ] A renamed command or argument keeps its old name as an `alias`.
 
 ## Workspace hygiene → [docs/architecture.md](../../docs/architecture.md)
 
@@ -83,7 +106,7 @@ following, so review for them:
 ## Before opening a PR
 
 ```bash
-cargo xtask ci     # fmt, conventions, crypto-gates, deny, clippy, test and doc-test; --skip <step> leaves one out
+cargo xtask ci     # fmt, conventions, crypto-gates, deny, clippy, doc, test and doc-test; --skip <step> leaves one out
 ```
 
 See

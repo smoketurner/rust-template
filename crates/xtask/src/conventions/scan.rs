@@ -1,13 +1,16 @@
 //! Reading a crate's items for violations.
 
+mod api;
+mod cli;
+
 use std::collections::BTreeSet;
 use std::mem;
 
 use syn::visit::Visit;
 use syn::{
     Block, ExprLit, ExprPath, Fields, FnArg, GenericArgument, Ident, ImplItem, Item, ItemImpl,
-    ItemStruct, Lit, Pat, PathArguments, ReturnType, Signature, TraitItem, Type, TypePath, UseTree,
-    Visibility,
+    ItemStruct, Lit, Pat, PathArguments, ReturnType, Signature, TraitItem, Type, TypeParamBound,
+    TypePath, UseTree, Visibility,
 };
 
 use super::source::{Crate, Target, is_test};
@@ -53,6 +56,7 @@ impl<'a> Scan<'a> {
                 foreign: foreign_imports(&file.items),
                 out: &mut *out,
             };
+            scan.docs(&file.attrs, "the file");
             scan.items(&file.items, "");
         }
     }
@@ -60,17 +64,30 @@ impl<'a> Scan<'a> {
     /// Reads `items`, whose names start with `prefix`.
     fn items(&mut self, items: &[Item], prefix: &str) {
         for item in items {
+            self.item_docs(item, prefix);
             match item {
                 Item::Fn(f) if !is_test(&f.attrs) => {
                     let name = format!("{prefix}{}", f.sig.ident);
                     if Reach::from(&f.vis) == Reach::Shared {
                         self.id_parameters(&f.sig, &name);
+                        self.io_parameters(&f.sig, &name);
                     }
                     self.string_error(&f.sig, &name);
+                    self.predicate(&f.sig, &name);
                     self.free_function(&f.sig, &name);
                     self.body(&f.block, &name);
                 }
-                Item::Struct(s) if !is_test(&s.attrs) => self.id_fields(s, prefix),
+                Item::Struct(s) if !is_test(&s.attrs) => {
+                    let name = format!("{prefix}{}", s.ident);
+                    self.id_fields(s, prefix);
+                    self.bounds(&s.generics, &name);
+                    self.cli_struct(s, &name);
+                }
+                Item::Enum(e) if !is_test(&e.attrs) => {
+                    let name = format!("{prefix}{}", e.ident);
+                    self.bounds(&e.generics, &name);
+                    self.cli_enum(e, &name);
+                }
                 Item::Mod(m) if !is_test(&m.attrs) => {
                     if let Some((_, inner)) = &m.content {
                         // A module sees its own imports, not its parent's.
@@ -86,8 +103,11 @@ impl<'a> Scan<'a> {
                             let name = format!("{prefix}{}::{}", t.ident, f.sig.ident);
                             if Reach::from(&t.vis) == Reach::Shared {
                                 self.id_parameters(&f.sig, &name);
+                                self.io_parameters(&f.sig, &name);
                             }
+                            self.docs(&f.attrs, &name);
                             self.string_error(&f.sig, &name);
+                            self.predicate(&f.sig, &name);
                             if let Some(block) = &f.default {
                                 self.body(block, &name);
                             }
@@ -103,6 +123,7 @@ impl<'a> Scan<'a> {
     /// is declared, so only its bodies are read.
     fn implementation(&mut self, block: &ItemImpl, prefix: &str) {
         let owner = type_name(&block.self_ty);
+        self.deref(block, &format!("{prefix}{owner}"));
         let is_newtype = self.krate.newtypes.contains(&owner);
         for item in &block.items {
             let ImplItem::Fn(f) = item else { continue };
@@ -110,13 +131,19 @@ impl<'a> Scan<'a> {
                 continue;
             }
             let name = format!("{prefix}{owner}::{}", f.sig.ident);
+            self.docs(&f.attrs, &name);
             if block.trait_.is_none() {
                 // A newtype's constructor is where the raw value comes in.
                 let constructs = is_newtype && f.sig.inputs.len() == 1 && returns_self(&f.sig);
-                if Reach::from(&f.vis) == Reach::Shared && !constructs {
-                    self.id_parameters(&f.sig, &name);
+                if Reach::from(&f.vis) == Reach::Shared {
+                    if !constructs {
+                        self.id_parameters(&f.sig, &name);
+                    }
+                    self.io_parameters(&f.sig, &name);
                 }
                 self.string_error(&f.sig, &name);
+                self.getter(&f.sig, &name);
+                self.predicate(&f.sig, &name);
             }
             self.body(&f.block, &name);
         }
@@ -155,7 +182,7 @@ impl<'a> Scan<'a> {
     fn string_error(&mut self, sig: &Signature, name: &str) {
         if self.target == Target::Library
             && let ReturnType::Type(_, ty) = &sig.output
-            && is_string_result(ty)
+            && has_untyped_error(ty)
         {
             self.push(Rule::StringError, name.to_owned());
         }
@@ -342,12 +369,27 @@ fn is_raw_id(ty: &Type) -> bool {
     matches!(ty, Type::Path(_)) && RAW.contains(&name.as_str())
 }
 
-/// Whether `ty` is `Result<_, String>`.
-fn is_string_result(ty: &Type) -> bool {
+/// Whether `ty` is a `Result` whose error is a `String`, a `&str` or a `Box<dyn Error>`.
+fn has_untyped_error(ty: &Type) -> bool {
     type_name(ty) == "Result"
-        && type_arguments(ty)
-            .get(1)
-            .is_some_and(|error| matches!(error, Type::Path(_)) && type_name(error) == "String")
+        && type_arguments(ty).get(1).is_some_and(|error| match error {
+            Type::Reference(reference) => type_name(&reference.elem) == "str",
+            Type::Path(_) if type_name(error) == "Box" => {
+                matches!(type_arguments(error).first(), Some(Type::TraitObject(object))
+                    if object.bounds.iter().any(|bound| bound_name(bound) == "Error"))
+            }
+            Type::Path(_) => type_name(error) == "String",
+            _ => false,
+        })
+}
+
+/// The last name of a trait bound's path; empty for a bound that is not a trait.
+fn bound_name(bound: &TypeParamBound) -> String {
+    let TypeParamBound::Trait(bound) = bound else {
+        return String::new();
+    };
+    let last = bound.path.segments.last();
+    last.map_or_else(String::new, |segment| segment.ident.to_string())
 }
 
 /// Whether a function returns `Self`.

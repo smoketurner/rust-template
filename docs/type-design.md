@@ -1,8 +1,10 @@
 # Type design
 
-Rules for how types carry meaning. A value's type should say what the value is, so that the
-compiler rejects a mix-up. They apply to shipped code; test code may bend them where a test
-reads better for it.
+Rules for how types carry meaning. [`api-design.md`](api-design.md) has the rules for the rest of a
+crate's API, and [`cli.md`](cli.md) those for command lines.
+
+A value's type should say what the value is, so that the compiler rejects a mix-up. The rules apply
+to shipped code; test code may bend them where a test reads better for it.
 
 ## What checks each rule
 
@@ -128,7 +130,8 @@ pub enum ConfigError {
 pub fn parse(text: &str) -> Result<Config, ConfigError>
 ```
 
-`string-error` reports a function returning `Result<_, String>`. A binary may turn an error into
+`string-error` reports a function whose error is a `String`, a `&str` or a `Box<dyn Error>`. A
+binary may turn an error into
 text for a person to read, so `src/main.rs`, `src/bin/` and crates with no `src/lib.rs` are not
 checked.
 
@@ -161,8 +164,8 @@ No tool checks these. They are on the review checklist in
 - **No single-use one-line helpers.** Inline a one-line function with one caller, unless its name
   says something the expression does not.
 - **Generics and traits, not duplicated code.** Code that differs only in a type is written once.
-- **What the checks miss.** Examples are several `bool` fields that encode one state, an ID held
-  as a `String`, and `Box<dyn Error>` as a library's error.
+- **What the checks miss.** Examples are several `bool` fields that encode one state, and an ID
+  held as a `String`.
 
 ## Exceptions
 

@@ -60,6 +60,9 @@ docs/                 # the stack patterns, with code
   methods over free functions, named constants over magic numbers, `let...else` for early
   returns. The rules are in `docs/type-design.md`; Clippy and `cargo xtask conventions`
   check them. Fix a finding in the change that introduces it.
+- **APIs and command lines:** the Rust API Guidelines and Rain's CLI recommendations, as
+  `docs/api-design.md` and `docs/cli.md` apply them. Exported items are documented and have
+  `Debug`.
 - **Commits:** Conventional Commits (`.claude/rules/commits-and-issues.md`). No AI/co-author
   trailers. Never push to `main` — branch and PR.
 
@@ -86,7 +89,8 @@ data-layer, crypto, or dependency change:
 make build        # cargo build --release
 make fmt          # cargo fmt --all
 make lint         # cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-make conventions  # cargo xtask conventions (type-design rules, workspace configuration)
+make doc          # cargo doc, which checks documentation links
+make conventions  # cargo xtask conventions (type, API and CLI rules, workspace configuration)
 make test         # cargo nextest run --locked --workspace --all-features
 make doc-test     # doc tests, which nextest does not run
 make ci           # cargo xtask ci: every check before a PR, as CI runs them
