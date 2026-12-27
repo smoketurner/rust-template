@@ -22,7 +22,7 @@ struct Step {
 }
 
 /// The steps, cheapest first.
-const STEPS: [Step; 7] = [
+const STEPS: [Step; 8] = [
     Step {
         name: "fmt",
         program: "cargo",
@@ -55,6 +55,17 @@ const STEPS: [Step; 7] = [
             "--",
             "-D",
             "warnings",
+        ],
+    },
+    Step {
+        name: "doc",
+        program: "cargo",
+        args: &[
+            "doc",
+            "--locked",
+            "--workspace",
+            "--all-features",
+            "--no-deps",
         ],
     },
     Step {

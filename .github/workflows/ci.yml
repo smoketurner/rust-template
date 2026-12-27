@@ -111,6 +111,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Build the API docs
+        run: cargo doc --locked --workspace --all-features --no-deps
       - name: Type-design rules and workspace configuration
         run: cargo xtask conventions
       - name: No ring or OpenSSL in the runtime tree

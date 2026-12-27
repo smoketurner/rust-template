@@ -3,7 +3,7 @@
 ## What ships in the template
 
 - **`.github/workflows/ci.yml`** — `fmt`, `clippy` (`--locked -D warnings`, then
-  `cargo xtask conventions` and the crypto gates), `test`
+  `cargo doc`, `cargo xtask conventions` and the crypto gates), `test`
   (`cargo nextest` and doc tests, Linux + macOS), `dependency-review` (PRs), and `license-check`
   (`cargo-deny check`). Toolchain from `rust-toolchain.toml` via `rustup show`; caching via
   `Swatinem/rust-cache`; `permissions: {}` top-level with per-job `contents: read`. An
