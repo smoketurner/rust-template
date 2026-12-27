@@ -90,7 +90,7 @@ For what a library crate exports. Lints and `cargo xtask conventions` check the 
 - [ ] `main` is thin, and a binary's `lib.rs` exports only its hidden parser type.
 - [ ] Colored output has a global `--color` (`always`, `auto`, `never`), and a pipe gets no color.
 - [ ] An environment variable has the application's prefix (shared names such as `DATABASE_URL`,
-      `AWS_*` and `RUST_LOG` excepted) and a flag, and the flag wins.
+      `BIND_ADDR`, `AWS_*` and `RUST_LOG` excepted) and a flag, and the flag wins.
 - [ ] Output for programs is on stdout without color, and its format only gains keys.
 - [ ] A renamed command or argument keeps its old name as an `alias`.
 

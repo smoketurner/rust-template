@@ -112,9 +112,14 @@ No tool checks these.
   needs clap's `env` feature.
 - An environment variable's name starts with the application's: `MYAPP_LIMIT`. The guide says
   "must". This template departs from it for names that other tools share and that operators expect
-  to set once: `DATABASE_URL`, `AWS_*` and `RUST_LOG`.
+  to set once: `DATABASE_URL`, `BIND_ADDR`, `AWS_*` and `RUST_LOG`.
 - Configuration files are TOML. A repository's is `.config/<name>.toml`, and
   `.config/<name>.local.toml` overrides it. A user's follows the XDG specification on Linux.
+- Start with clap alone, for flags and the environment. For one file, add `toml` and `serde`, which
+  are in the workspace menu. Add the [`config`](https://docs.rs/config) crate only to merge several
+  layers of files, with `default-features = false` and its `toml` feature. Then a layered setting is
+  an `Option` in clap with no `default_value`, which would override the files; the default goes in
+  `config`. Names without the application's prefix, such as `DATABASE_URL`, stay in clap.
 
 **Color**
 
