@@ -2,7 +2,8 @@
 //!
 //! [`config`] checks the manifests and tool configuration, [`migrations`] the database
 //! migrations, and [`source`] how a crate lays out its tests. [`scan`] checks the type-design
-//! rules of `docs/type-design.md` that a parser can. For those, only the `src/` of each crate
+//! rules of `docs/type-design.md`, and the API and command-line rules of `docs/api-design.md` and
+//! `docs/cli.md`, that a parser can. For those, only the `src/` of each crate
 //! under `crates/` is read, and test code in it is left out:
 //! `tests.rs`, `*_tests.rs` and `fixtures.rs` files, `tests` directories, and items and modules
 //! under `#[test]` or `#[cfg(test)]`.
@@ -23,8 +24,11 @@ use std::path::Path;
 
 use thiserror::Error;
 
-/// Where the pages that [`Rule::source`] names are.
+/// The guides that [`Rule::source`] names pages of.
 const DSQL_GUIDE: &str = "https://docs.aws.amazon.com/aurora-dsql/latest/userguide/";
+const API_GUIDELINES: &str = "https://rust-lang.github.io/api-guidelines/";
+const ELEGANT_APIS: &str = "https://deterministic.space/elegant-apis-in-rust.html";
+const CLI_GUIDE: &str = "https://rust-cli-recommendations.sunshowers.io/";
 
 /// Why the check could not run.
 #[derive(Debug, Error)]
@@ -47,7 +51,7 @@ pub(crate) enum Error {
 /// A rule that an exception can be made to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Rule {
-    /// A function of a library that returns `Result<_, String>`.
+    /// A function of a library whose error is a `String`, a `&str` or a `Box<dyn Error>`.
     StringError,
     /// A free function that reads a type its own crate defines.
     FreeFnOnType,
@@ -55,6 +59,22 @@ pub(crate) enum Rule {
     BareId,
     /// A numeric literal other than 0, 1 and 2 in a function body.
     MagicNumber,
+    /// A method `get_x(&self)`, which Rust names `x`.
+    GetterPrefix,
+    /// A function `is_x` or `has_x` that does not return a `bool`.
+    PredicateType,
+    /// An impl of `Deref` or `DerefMut`.
+    DerefImpl,
+    /// A struct or enum with a bound that a derive would add, such as `T: Clone`.
+    StructBounds,
+    /// A visible function that takes a generic reader or writer as `&mut R`.
+    IoByReference,
+    /// A documentation example that unwraps.
+    DocUnwrap,
+    /// An enum that derives clap's `Parser`.
+    CliEnum,
+    /// A command or argument whose given name is not in kebab case.
+    CliCase,
     /// A `sea-query` row lock that DSQL does not have.
     RowLock,
     /// SQL in a string that asks for an isolation level other than `REPEATABLE READ`.
@@ -86,11 +106,19 @@ pub(crate) enum Rule {
 }
 
 impl Rule {
-    const ALL: [Self; 18] = [
+    const ALL: [Self; 26] = [
         Self::StringError,
         Self::FreeFnOnType,
         Self::BareId,
         Self::MagicNumber,
+        Self::GetterPrefix,
+        Self::PredicateType,
+        Self::DerefImpl,
+        Self::StructBounds,
+        Self::IoByReference,
+        Self::DocUnwrap,
+        Self::CliEnum,
+        Self::CliCase,
         Self::RowLock,
         Self::IsolationLevel,
         Self::SqlSyntax,
@@ -114,6 +142,14 @@ impl Rule {
             Self::FreeFnOnType => "free-fn-on-type",
             Self::BareId => "bare-id",
             Self::MagicNumber => "magic-number",
+            Self::GetterPrefix => "getter-prefix",
+            Self::PredicateType => "predicate-type",
+            Self::DerefImpl => "deref-impl",
+            Self::StructBounds => "struct-bounds",
+            Self::IoByReference => "io-by-reference",
+            Self::DocUnwrap => "doc-unwrap",
+            Self::CliEnum => "cli-enum",
+            Self::CliCase => "cli-case",
             Self::RowLock => "row-lock",
             Self::IsolationLevel => "isolation-level",
             Self::SqlSyntax => "sql-syntax",
@@ -134,10 +170,26 @@ impl Rule {
     /// What is wrong and what to do, to follow the item's name.
     const fn advice(self) -> &'static str {
         match self {
-            Self::StringError => "returns Result<_, String>; return an error enum",
+            Self::StringError => "returns a string or a boxed error; return an error enum",
             Self::FreeFnOnType => "is a free function on a type of its crate; make it a method",
             Self::BareId => "is an ID as a raw integer or Uuid; give it a newtype",
             Self::MagicNumber => "is a magic number; name it as a constant",
+            Self::GetterPrefix => "is a getter; drop the get_ prefix",
+            Self::PredicateType => "is named as a question; return a bool or rename it",
+            Self::DerefImpl => "is for smart pointers only; give the type methods or AsRef",
+            Self::StructBounds => {
+                "is a bound the type does not need; put it on the impl that uses it"
+            }
+            Self::IoByReference => {
+                "is a generic reader or writer by reference; take it by value, and callers can \
+                 pass &mut"
+            }
+            Self::DocUnwrap => "has a documentation example that unwraps; use ?",
+            Self::CliEnum => {
+                "derives Parser on an enum, which has no place for global options; use a struct \
+                 with a subcommand field"
+            }
+            Self::CliCase => "is not kebab-case, as commands and arguments are",
             Self::RowLock => {
                 "is a row lock that DSQL does not have; use Update or KeyShare, and wait \
                  for neither"
@@ -186,7 +238,8 @@ impl Rule {
         }
     }
 
-    /// The page of the Aurora DSQL user guide that the rule comes from. `docs/dsql.md` quotes it.
+    /// The page that the rule comes from. `docs/dsql.md`, `docs/api-design.md` or `docs/cli.md`
+    /// quotes it.
     fn source(self) -> Option<String> {
         let page = match self {
             Self::RowLock | Self::UnsupportedStatement => {
@@ -202,6 +255,32 @@ impl Rule {
             }
             Self::Sequence => "create-sequence-syntax-support",
             Self::SyncIndex => "create-index-syntax-support",
+            Self::GetterPrefix => return Some(format!("{API_GUIDELINES}naming.html#c-getter")),
+            Self::PredicateType => {
+                return Some(format!("{ELEGANT_APIS}#more-method-name-conventions"));
+            }
+            Self::DerefImpl => {
+                return Some(format!("{API_GUIDELINES}predictability.html#c-deref"));
+            }
+            Self::StructBounds => {
+                return Some(format!(
+                    "{API_GUIDELINES}future-proofing.html#c-struct-bounds"
+                ));
+            }
+            Self::IoByReference => {
+                return Some(format!("{API_GUIDELINES}interoperability.html#c-rw-value"));
+            }
+            Self::DocUnwrap => {
+                return Some(format!(
+                    "{API_GUIDELINES}documentation.html#c-question-mark"
+                ));
+            }
+            Self::CliEnum => return Some(format!("{CLI_GUIDE}handling-arguments.html")),
+            Self::CliCase => {
+                return Some(format!(
+                    "{CLI_GUIDE}cli-parser.html#command-and-argument-case"
+                ));
+            }
             Self::StringError
             | Self::FreeFnOnType
             | Self::BareId

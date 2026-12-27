@@ -33,15 +33,15 @@ load-bearing decisions already made.
   formatting, lint tuning, supply-chain policy (advisories, licenses, bans — OpenSSL/`ring`
   denied), and a pinned toolchain.
 - **`crates/xtask`** — `cargo xtask ci` runs every check a change must pass.
-  `cargo xtask conventions` checks the type-design rules Clippy cannot (named IDs, named
-  constants, methods over free functions, error enums) and the workspace configuration
+  `cargo xtask conventions` checks the type, API and command-line rules Clippy
+  cannot (named IDs, error enums, getter names, kebab-case arguments) and the workspace configuration
   (exact dependency pins, inherited lints, Dockerfile Rust version) and
   catches SQL that Aurora DSQL does not support in the migrations.
-- **`.github/`** — CI (fmt, clippy, type-design rules, `cargo nextest`, dependency-review, `cargo-deny`; actions
+- **`.github/`** — CI (fmt, clippy, `cargo doc`, type and API rules, `cargo nextest`, dependency-review, `cargo-deny`; actions
   locked in `.github/workflows/actions.lock` and verified with `gh actions-lock --verify`) and
   Dependabot (cargo +
   actions, grouped, 7-day cooldown).
-- **`Makefile`** — `build`, `fmt`, `lint`, `conventions`, `test`, `deny`, `ci`, `css-build`, `run`, `help`.
+- **`Makefile`** — `build`, `fmt`, `lint`, `doc`, `conventions`, `test`, `deny`, `ci`, `css-build`, `run`, `help`.
 - **`CLAUDE.md` + `.claude/rules/`** — conventions for the `rust-agents` Claude Code plugin
   (branching, Conventional Commits, continuous improvement).
 - **`docs/`** — the patterns, with copy-pasteable code (see below).
@@ -62,6 +62,8 @@ load-bearing decisions already made.
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Workspace layout, recommended crate split, lint inheritance |
 | [docs/type-design.md](docs/type-design.md) | Type-design rules, what checks each one, exceptions |
+| [docs/api-design.md](docs/api-design.md) | Rust API Guidelines, what checks each one |
+| [docs/cli.md](docs/cli.md) | Command-line layout with clap, configuration, output |
 | [docs/database.md](docs/database.md) | SQLite ↔ DSQL pool, IAM auth, connection lifecycle |
 | [docs/dsql.md](docs/dsql.md) | Aurora DSQL SQL constraints (the deep reference) |
 | [docs/migrations.md](docs/migrations.md) | Dual migration dirs, DSQL-safe runner, async indexes |

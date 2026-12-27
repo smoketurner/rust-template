@@ -83,6 +83,10 @@ fn string_errors_are_found_in_libraries_only() {
         "string-error",
         "pub fn stringly() -> Result<(), String> { Ok(()) }\n\
          pub fn typed() -> Result<String, std::io::Error> { todo!() }\n\
+         pub fn text() -> Result<(), &'static str> { Ok(()) }\n\
+         pub fn boxed() -> Result<(), Box<dyn std::error::Error + Send>> { Ok(()) }\n\
+         pub fn concrete() -> Result<(), Box<LoadError>> { Ok(()) }\n\
+         pub fn callback() -> Result<(), Box<dyn Fn()>> { Ok(()) }\n\
          pub struct Store; impl Store { fn save(&self) -> Result<u8, String> { Ok(0) } }\n\
          pub trait Load { fn load(&self) -> Result<(), String>; }\n\
          impl Load for Store { fn load(&self) -> Result<(), String> { Ok(()) } }\n\
@@ -95,7 +99,14 @@ fn string_errors_are_found_in_libraries_only() {
     workspace.write("crates/app/src/main.rs", STRINGLY);
     assert_eq!(
         workspace.items(Rule::StringError),
-        ["Load::load", "Store::save", "inner::deep", "stringly"]
+        [
+            "Load::load",
+            "Store::save",
+            "boxed",
+            "inner::deep",
+            "stringly",
+            "text"
+        ]
     );
 }
 
@@ -225,7 +236,7 @@ fn an_exception_covers_its_violation_until_the_code_is_fixed() {
     assert_eq!(
         workspace.problems(),
         [
-            "crates/lib/src/lib.rs: load returns Result<_, String>; return an error enum \
+            "crates/lib/src/lib.rs: load returns a string or a boxed error; return an error enum \
              [string-error]"
         ]
     );
@@ -823,16 +834,198 @@ fn code_that_asks_dsql_for_a_lock_or_isolation_level_it_lacks_is_found() {
 }
 
 #[test]
-fn the_dsql_reference_quotes_the_page_behind_each_rule() {
-    let reference = include_str!("../../../../docs/dsql.md");
+fn getters_with_a_get_prefix_are_found() {
+    let workspace = Workspace::new(
+        "getter",
+        "pub struct S; impl S {\n\
+         pub fn get_name(&self) -> &str { \"\" } fn get_name_mut(&mut self) -> &mut str { f() }\n\
+         pub fn get(&self) -> u8 { 0 } pub fn get_ref(&self) -> &u8 { f() }\n\
+         pub fn get_mut(&mut self) -> &mut u8 { f() } pub fn get_unchecked(&self) -> u8 { 0 }\n\
+         pub fn get_user(&self, name: &str) -> u8 { 0 } pub async fn get_page(&self) -> u8 { 0 }\n\
+         pub fn get_ready(&self) {} pub fn get_parts(self) -> u8 { 0 }\n\
+         pub fn get_default() -> u8 { 0 } pub fn getaway(&self) -> u8 { 0 } }\n\
+         impl Foreign for S { fn get_fixed(&self) -> u8 { 0 } }\n",
+    );
+    assert_eq!(
+        workspace.items(Rule::GetterPrefix),
+        ["S::get_name", "S::get_name_mut"]
+    );
+}
+
+#[test]
+fn predicates_that_do_not_answer_with_a_bool_are_found() {
+    let workspace = Workspace::new(
+        "predicate",
+        "pub fn is_open() -> bool { true } pub fn is_valid() -> Result<(), E> { Ok(()) }\n\
+         pub fn has_row() -> io::Result<bool> { Ok(true) } fn has_ids() -> usize { 0 }\n\
+         pub fn is_later() -> impl Future<Output = bool> { f() } pub fn island() -> u8 { 0 }\n\
+         pub struct S; impl S { fn is_set(&self) {} }\n\
+         pub trait T { fn has_it(&self) -> Option<bool>; }\n\
+         impl T for S { fn has_it(&self) -> Option<bool> { None } }\n",
+    );
+    assert_eq!(
+        workspace.items(Rule::PredicateType),
+        ["S::is_set", "T::has_it", "has_ids", "is_valid"]
+    );
+}
+
+#[test]
+fn deref_impls_are_found() {
+    let workspace = Workspace::new(
+        "deref",
+        "pub struct S(String); mod inner { impl std::ops::Deref for S { type Target = str; } }\n\
+         impl<T> DerefMut for Guard<T> {} impl AsRef<str> for S {} impl S { fn deref(&self) {} }\n",
+    );
+    assert_eq!(
+        workspace.items(Rule::DerefImpl),
+        ["Guard::DerefMut", "inner::S::Deref"]
+    );
+}
+
+#[test]
+fn derivable_bounds_on_types_are_found() {
+    let workspace = Workspace::new(
+        "bounds",
+        "pub struct Bad<T: Clone + Send + fmt::Debug>(T);\n\
+         enum Worse<T> where T: serde::Serialize { A(T) }\n\
+         pub struct Good<T: ?Sized + Read, U>(U, Box<T>) where U: Iterator;\n\
+         #[cfg(test)] struct Fixture<T: Clone>(T); #[cfg(test)] enum Case<T: Clone> { A(T) }\n\
+         impl<T: Clone> Good<T, T> {} pub fn copy<T: Clone>(t: &T) {}\n",
+    );
+    assert_eq!(
+        workspace.items(Rule::StructBounds),
+        ["Bad(T: Clone)", "Bad(T: Debug)", "Worse(T: Serialize)"]
+    );
+}
+
+#[test]
+fn readers_and_writers_by_reference_are_found() {
+    let workspace = Workspace::new(
+        "io",
+        "pub fn a<R: Read>(from: &mut R) {} pub fn b<W>(n: u8, to: &mut W) where W: io::Write {}\n\
+         pub fn c(to: &mut impl Write) {} pub fn d(to: &mut (impl Write + Send)) {}\n\
+         pub fn by_value<R: Read>(from: R, to: impl Write) {} fn private(to: &mut impl Write) {}\n\
+         pub fn dynamic(to: &mut dyn Write) {} pub fn other<T: Clone>(to: &mut T) {}\n\
+         pub fn shared(to: &impl Write) {}\n\
+         pub struct S; impl S { pub fn save(&self, to: &mut impl Write) {} }\n\
+         impl T for S { fn load(&self, to: &mut impl Write) {} }\n\
+         pub trait T { fn load(&self, to: &mut impl Write); }\n",
+    );
+    assert_eq!(
+        workspace.items(Rule::IoByReference),
+        [
+            "S::save(to)",
+            "T::load(to)",
+            "a(from)",
+            "b(to)",
+            "c(to)",
+            "d(to)"
+        ]
+    );
+}
+
+#[test]
+fn documentation_examples_that_unwrap_are_found() {
+    let workspace = Workspace::new(
+        "doc-unwrap",
+        "//! ```\n//! open().unwrap();\n//! ```\n\
+         /// ```rust,no_run\n/// try!(open());\n/// ```\npub fn tagged() {}\n\
+         /// Prose may say `.unwrap()`.\n///\n/// ```\n/// # open().unwrap();\n/// open()?;\n\
+         /// ```\n/// After it, .unwrap() is prose.\npub fn hidden() {}\n\
+         /// ```text\n/// x.unwrap()\n/// ```\n/// ```should_panic\n/// x.unwrap()\n/// ```\n\
+         pub fn not_an_example() {}\n\
+         pub struct S; impl S {\n/// ```\n/// x.unwrap()\n/// ```\npub fn method(&self) {} }\n\
+         pub trait T {\n/// ```\n/// x.unwrap()\n/// ```\nfn required(&self); }\n",
+    );
+    assert_eq!(
+        workspace.items(Rule::DocUnwrap),
+        ["S::method", "T::required", "tagged", "the file"]
+    );
+}
+
+#[test]
+fn the_documentation_of_every_kind_of_item_is_read() {
+    let mut source =
+        String::from("#[deprecated = \"```\\nx.unwrap()\"] fn not_documentation() {}\n");
+    for item in [
+        "const A: u8 = 0;",
+        "enum B {}",
+        "fn c() {}",
+        "macro_rules! d { () => {} }",
+        "mod e {}",
+        "static F: u8 = 0;",
+        "struct G;",
+        "trait H {}",
+        "type I = u8;",
+        "union J { a: u8 }",
+        "#[cfg(test)] fn left_out() {}",
+    ] {
+        source.push_str("/// ```\n/// x.unwrap()\n/// ```\n");
+        source.push_str(item);
+        source.push('\n');
+    }
+    let workspace = Workspace::new("doc-items", &source);
+    assert_eq!(
+        workspace.items(Rule::DocUnwrap),
+        ["A", "B", "F", "G", "H", "I", "J", "c", "d", "e"]
+    );
+}
+
+#[test]
+fn an_enum_that_parses_the_command_line_is_found() {
+    let workspace = Workspace::new(
+        "cli-enum",
+        "#[derive(Debug, clap::Parser)] enum Cli { Read }\n\
+         #[derive(Parser)] struct Good; #[derive(Debug, Subcommand)] enum Command { Read }\n",
+    );
+    assert_eq!(workspace.items(Rule::CliEnum), ["Cli"]);
+}
+
+#[test]
+fn command_line_names_that_are_not_kebab_case_are_found() {
+    let workspace = Workspace::new(
+        "cli-case",
+        "#[command(name = \"cargo my-tool\", rename_all = \"kebab-case\")] struct Cli {\n\
+         #[arg(long = \"dry_run\", value_delimiter = ',')] a: bool,\n\
+         #[arg(short, long(\"outDir\"), value_name = \"OUT_DIR\")] b: bool,\n\
+         #[arg(long = \"new-name\", alias = \"old_name\")] c: bool,\n\
+         #[arg(long, env = \"APP_LIMIT\")] d: bool,\n\
+         #[serde(rename = \"E_E\", long = \"E\")] e: bool }\n\
+         #[command(rename_all = \"snake_case\")] enum Command {\n\
+         #[command(name = \"Read\")] Read { #[clap(long = \"in_file\")] file: bool } }\n",
+    );
+    assert_eq!(
+        workspace.items(Rule::CliCase),
+        [
+            "Cli:dry_run",
+            "Cli:outDir",
+            "Command:Read",
+            "Command:in_file",
+            "Command:snake_case"
+        ]
+    );
+}
+
+#[test]
+fn a_reference_quotes_the_page_behind_each_rule() {
+    let dsql = include_str!("../../../../docs/dsql.md");
+    let api = include_str!("../../../../docs/api-design.md");
+    let cli = include_str!("../../../../docs/cli.md");
     for rule in Rule::ALL {
         if let Some(page) = rule.source() {
+            let (file, reference) = if page.starts_with(super::DSQL_GUIDE) {
+                ("dsql.md", dsql)
+            } else if page.starts_with(super::CLI_GUIDE) {
+                ("cli.md", cli)
+            } else {
+                ("api-design.md", api)
+            };
             let row = reference
                 .lines()
                 .find(|line| line.starts_with(&format!("| `{}` |", rule.name())));
             assert!(
                 row.is_some_and(|row| row.contains(&page)),
-                "docs/dsql.md has no row for `{}` with {page}",
+                "docs/{file} has no row for `{}` with {page}",
                 rule.name()
             );
         }

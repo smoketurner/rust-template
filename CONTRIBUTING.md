@@ -17,7 +17,8 @@ Common commands (`make help` lists all):
 make build   # cargo build --release
 make fmt     # cargo fmt --all
 make lint    # clippy with -D warnings
-make conventions  # type-design rules (docs/type-design.md)
+make doc     # API docs, which checks their links
+make conventions  # type, API and CLI rules (docs/type-design.md, api-design.md, cli.md)
 make test    # cargo nextest run --workspace --all-features
 make doc-test  # doc tests, which nextest does not run
 make deny    # cargo deny check
@@ -29,12 +30,13 @@ make ci      # every check above, as CI runs them
 Run the gate:
 
 ```bash
-cargo xtask ci     # fmt, conventions, crypto-gates, deny, clippy, test and doc-test; --skip <step> leaves one out
+cargo xtask ci     # fmt, conventions, crypto-gates, deny, clippy, doc, test and doc-test; --skip <step> leaves one out
 ```
 
 Then check your change against the review gates in
 [`.claude/rules/code-standards.md`](.claude/rules/code-standards.md) — crypto (aws-lc-rs
-only), the DSQL/data-layer rules, type design, and workspace hygiene.
+only), the DSQL/data-layer rules, type design, API and command-line design, and
+workspace hygiene.
 
 ## Commit messages
 

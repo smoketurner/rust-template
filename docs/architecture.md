@@ -71,7 +71,8 @@ baseline, so `cargo xtask conventions` fails on a crate that does not inherit it
 ```bash
 make check   # cargo check --workspace --all-targets --all-features
 make lint    # clippy with -D warnings
-make conventions  # type-design rules Clippy cannot check (type-design.md)
+make doc     # cargo doc, which checks links
+make conventions  # rules Clippy cannot check (type-design.md, api-design.md, cli.md)
 make test    # cargo nextest run --workspace --all-features
 make deny    # cargo deny check (advisories, licenses, bans)
 make ci      # all of the above, as CI runs them

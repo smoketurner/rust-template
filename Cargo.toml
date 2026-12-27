@@ -112,6 +112,14 @@ unit_bindings         = "warn"
 elided_lifetimes_in_paths      = "warn"
 explicit_outlives_requirements = "warn"
 meta_variable_misuse  = "warn"
+# Library API (docs/api-design.md): what a crate exports is documented and has `Debug`.
+missing_docs                  = "warn"
+missing_debug_implementations = "warn"
+
+[workspace.lints.rustdoc]
+all = { level = "deny", priority = -1 }
+# An example on a private item is still worth having.
+private_doc_tests = "allow"
 
 [workspace.lints.clippy]
 # Whole pedantic group on as warnings; specific rules below override it.
@@ -160,6 +168,10 @@ zero_divided_by_zero = "deny"
 # Type design (docs/type-design.md): one inherent `impl` per type in a module.
 # Configured in `.clippy.toml` (`inherent-impl-lint-scope`).
 multiple_inherent_impl = "deny"
+
+# Library API (docs/api-design.md): a feature is named for what it adds.
+negative_feature_names  = "deny"
+redundant_feature_names = "deny"
 
 # Conversions / formatting that hide panics
 fallible_impl_from   = "deny"

@@ -22,6 +22,8 @@ pub(super) struct SourceFile {
     /// Its path under the workspace root, with `/` separators.
     pub(super) path: String,
     pub(super) target: Target,
+    /// The file's own attributes, `//!` documentation included.
+    pub(super) attrs: Vec<Attribute>,
     pub(super) items: Vec<Item>,
 }
 
@@ -54,13 +56,11 @@ impl Crate {
                 path: path.clone(),
                 source,
             })?;
-            let items = syn::parse_file(&text)
-                .map_err(|source| Error::Parse {
-                    path: path.clone(),
-                    source,
-                })?
-                .items;
-            test_modules.extend(test_module_paths(&file, &items));
+            let syntax = syn::parse_file(&text).map_err(|source| Error::Parse {
+                path: path.clone(),
+                source,
+            })?;
+            test_modules.extend(test_module_paths(&file, &syntax.items));
             let binary = file == src.join("main.rs") || file.starts_with(src.join("bin"));
             let target = if has_library && !binary {
                 Target::Library
@@ -72,7 +72,8 @@ impl Crate {
                 SourceFile {
                     path,
                     target,
-                    items,
+                    attrs: syntax.attrs,
+                    items: syntax.items,
                 },
             ));
         }
