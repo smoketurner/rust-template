@@ -70,6 +70,33 @@ struct ShowArgs {
 - Use clap with its derive macros. Do not write a parser by hand.
 - `global = true` lets an option come before or after the command.
 - Test the definition with `Cli::command().debug_assert()`, as `crates/xtask/src/main.rs` does.
+- For more than a small tool, keep `main` thin, as the
+  [guide's layout](https://rust-cli-recommendations.sunshowers.io/organizing-binary.html) does:
+  `src/command.rs` has the parser and an `exec` method, `src/lib.rs` exports only that type, and
+  `src/bin/<name>.rs` calls it. The `lib.rs` is there for rustdoc and for privacy; it is not a
+  public API, so the export is hidden:
+
+  ```rust
+  // src/lib.rs
+  //! What the application does, its options and its configuration.
+
+  mod command;
+
+  #[doc(hidden)]
+  pub use command::Cli;
+
+  // src/bin/my-app.rs
+  //! The `my-app` binary.
+
+  use clap::Parser as _;
+  use my_app::Cli;
+
+  fn main() -> anyhow::Result<()> {
+      Cli::parse().exec()
+  }
+  ```
+
+  In this layout `Cli` is `pub`. The guide says that `src/main.rs` "works just as well".
 - Keep logic that others need in a library crate of its own (`<name>-common`), not in a `lib.rs` of
   the binary's package. Then its users do not build clap.
 
@@ -86,7 +113,8 @@ No tool checks these.
 - An environment variable's name starts with the application's: `MYAPP_LIMIT`. The guide says
   "must". This template departs from it for names that other tools share and that operators expect
   to set once: `DATABASE_URL`, `AWS_*` and `RUST_LOG`.
-- Configuration files are TOML.
+- Configuration files are TOML. A repository's is `.config/<name>.toml`, and
+  `.config/<name>.local.toml` overrides it. A user's follows the XDG specification on Linux.
 
 **Color**
 

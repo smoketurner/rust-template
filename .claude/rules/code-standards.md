@@ -76,10 +76,18 @@ For what a library crate exports. Lints and `cargo xtask conventions` check the 
       sealed.
 - [ ] A value with many or optional settings has a builder.
 - [ ] `Drop` neither fails nor blocks; a `close` method that returns `Result` does that work.
+- [ ] A function takes ownership only of what it keeps or uses up, and does not borrow an argument to
+      clone it.
+- [ ] A function returns what it worked out on the way if the caller would compute it again.
+- [ ] A trait meant for `dyn` works as one: a generic method has `where Self: Sized`.
+- [ ] An `Option` parameter says what `None` means; otherwise it is an enum.
+- [ ] An exported macro reads like the Rust it produces, takes attributes and visibility for its
+      items, accepts any type for `$t:ty`, and works inside a function as well as in a module.
 - [ ] A documentation example shows why to use the item, not only how to call it.
 
 ## Command lines → [docs/cli.md](../../docs/cli.md)
 
+- [ ] `main` is thin, and a binary's `lib.rs` exports only its hidden parser type.
 - [ ] Colored output has a global `--color` (`always`, `auto`, `never`), and a pipe gets no color.
 - [ ] An environment variable has the application's prefix (shared names such as `DATABASE_URL`,
       `AWS_*` and `RUST_LOG` excepted) and a flag, and the flag wins.

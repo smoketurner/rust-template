@@ -83,10 +83,11 @@ enum variants or `impl` blocks.
 | C-NO-OUT | The reviewer |
 | C-DEREF | xtask: `deref-impl` |
 | C-CTOR | Clippy: `new_ret_no_self`, `new_without_default` |
-| C-INTERMEDIATE, C-CALLER-CONTROL, C-OBJECT | The reviewer |
+| C-INTERMEDIATE, C-OBJECT | The reviewer |
+| C-CALLER-CONTROL | Clippy: `needless_pass_by_value`, for a value taken and not used up. The reviewer: a borrow that is then cloned |
 | C-GENERIC | Clippy: `ptr_arg`, `ref_option`. The reviewer: `AsRef`, `Into` and `IntoIterator` parameters |
 | C-NEWTYPE | xtask: `bare-id`. The reviewer: values that are not IDs |
-| C-CUSTOM-TYPE | Clippy: `fn_params_excessive_bools`, `struct_excessive_bools` |
+| C-CUSTOM-TYPE | Clippy: `fn_params_excessive_bools`, `struct_excessive_bools`. The reviewer: an `Option` parameter whose `None` does not say what it means |
 | C-BITFLAG | The reviewer |
 | C-BUILDER | Clippy: `too_many_arguments`. The reviewer: whether a builder is clearer |
 | C-VALIDATE | The reviewer |
@@ -113,10 +114,36 @@ The article's other advice, where the guidelines do not already cover it:
   where the type is in the public API.
 - **Take `impl IntoIterator`** where a slice would make the caller allocate, and a closure where a
   value is costly and may not be used.
-- **Name an extension trait with the suffix `Ext`.**
 - **Encode states as types** where a call in the wrong state is a bug: a method consumes one state
   and returns the next.
 - **Keep generic functions thin.** One that is large and much used calls a private function that is
   not generic, so the compiler builds the body once.
 
 These are for review; no tool checks them.
+
+## From the RFCs
+
+What the RFCs behind the guidelines add, for review. Last checked on **2026-12-27**. Parts that
+later practice replaced, such as the `_move` suffix and links to `.html` pages, are left out.
+
+- **`_mut` is a suffix, and the last one**: `get_unchecked_mut`. It moves only where it is part of
+  a type's name, as in `as_mut_slice`.
+  ([RFC 199](https://github.com/rust-lang/rfcs/blob/master/text/0199-ownership-variants.md),
+  [RFC 344](https://github.com/rust-lang/rfcs/blob/master/text/0344-conventions-galore.md))
+- **`iter` is for the one obvious sequence** in a container. Name any other for what it yields, such
+  as `keys` or `bytes`. (RFC 344)
+- **The setter of `foo` is `set_foo`.** Builder methods are not setters. (RFC 344)
+- **Name a trait with a verb or a noun**, not a suffix such as `able`: `Encode`, not `Encodable`.
+  Give an associated type a word (`Item`), not a letter. (RFC 344)
+- **An `into_` method does not panic.**
+  ([RFC 430](https://github.com/rust-lang/rfcs/blob/master/text/0430-finalizing-naming-conventions.md))
+- **An extension trait is `FooExt`**, where `Foo` is the type or trait it extends. Prefer a default
+  method on a trait you own.
+  ([RFC 445](https://github.com/rust-lang/rfcs/blob/master/text/0445-extension-trait-conventions.md))
+- **Documentation starts with one short sentence in the third person**: "Returns", not "Return". The
+  heading is `# Examples`, even for one. A type documents itself fully; its module gives the
+  overview.
+  ([RFC 1574](https://github.com/rust-lang/rfcs/blob/master/text/1574-more-api-documentation-conventions.md))
+- **A crate's front page** says what the crate is for, shows a first example, then describes each
+  main capability. This is from a proposal that was closed without being accepted, which the
+  guidelines still link to. ([RFC 1687](https://github.com/rust-lang/rfcs/pull/1687))
